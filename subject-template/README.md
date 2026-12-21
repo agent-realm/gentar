@@ -25,7 +25,7 @@ workflow:
 | 2 | **Suites** | `gentar/scenarios/*.toml` — install *decisions* + reality assertions, never scripts | `first-suite.toml`, fully commented |
 | 3 | **Credentials** | `credentials = [names]` per suite — env var NAMES; entries are alternatives, a list entry is an all-of group; none = oracle suite | none (first-suite is credential-less) |
 | 4 | **Trigger** | `.github/workflows/gentar-arena.yml` (own arena, kept byte-identical to the kit; the central arena's dispatch job is retired) | own-arena workflow: PRs, push to main, tags, dispatch — what each runs is the run policy's |
-| 5 | **Engine pin** | the `GENTAR_REF` default in the kit's `run.sh`; `GENTAR_REF` in the environment overrides it for a run | `v0.12.0` — a release tag, bumped deliberately by re-copying the kit from a newer tag |
+| 5 | **Engine pin** | the `GENTAR_REF` default in the kit's `run.sh`; `GENTAR_REF` in the environment overrides it for a run | `v0.12.0` — a release tag, bumped deliberately, with `gentar/run.sh --update` |
 | 6 | **Run policy** | `gentar/policy.toml` — phase 1 on PRs and main pushes, phase 2 (full regression) on dispatch / `arena` / `v*-rc*`, releases gated by `gentar/release-gate.sh` | PRs bench-free (`bench = "off"`), empty floor, gate on |
 | 7 | **Dry-run hooks** | `gentar/hooks.py` — `prepare()`, `HIDE_FROM_PATH`, `SKIP_STEP_SUBSTR` | no-ops |
 | 8 | **Telemetry destination** | `GENTAR_OTLP_EXPORT` + `GENTAR_OTLP_KEY` — repository secrets in CI, the environment locally; both or neither | unset: nothing leaves the arena |
@@ -74,7 +74,7 @@ Observe: `your-repo/gentar/` contains `run.sh`, `dryrun.py`, `plan.py`,
 Five of those are the kit's and stay **byte-identical** to the pinned
 engine's copies: `run.sh`, `dryrun.py`, `plan.py`, `release-gate.sh` and
 `mirror.sh`, plus the workflow. `gentar/run.sh --check` fails when one
-differs, so an engine bump is a re-copy, never a merge. Everything a repo
+differs, so an engine bump replaces them (`run.sh --update`), never merges. Everything a repo
 adapts lives in files that are its own: `scenarios/`, `policy.toml`,
 `hooks.py`, and repository variables.
 
@@ -323,9 +323,11 @@ Observe: one `REF=${GENTAR_REF:-<tag>}` line, and the available release
 tags. An empty tag list means the engine has published none yet — pin a
 SHA instead, never a branch.
 
-To move, re-copy the kit's files (`run.sh`, `dryrun.py`, `plan.py`,
-`release-gate.sh`, `mirror.sh` and the workflow) from the new tag: its
-`run.sh` carries the new pin. Never edit the default in your copy:
+To move, run `gentar/run.sh --update` (it shows the change) and then
+`gentar/run.sh --update --write` (one commit on a new branch). It replaces
+`run.sh`, `dryrun.py`, `plan.py`, `release-gate.sh`, `mirror.sh` and the
+workflow with the new tag's, whose `run.sh` carries the new pin
+([guide](../docs/guides/update-an-adoption.md)). Never edit the default in your copy:
 `--check` fails on a kit file that differs from the pinned engine's.
 Run your suites, and commit the bump as its own change with the result in
 the message. `GENTAR_REF=main` (or a `GENTAR_REF` repository variable in
@@ -368,8 +370,8 @@ Dry-run it (step 4), run it once for real (step 5), and it ships with
 the feature.
 
 **The ENGINE changed.** Nothing happens until you say so — that is the
-point of pinning to a release tag. Bumping is a deliberate act: re-copy
-the kit from the new tag (step 8), run every suite, and commit the bump
+point of pinning to a release tag. Bumping is a deliberate act: update
+the kit (step 8), run every suite, and commit the bump
 with the outcome in the message. If a suite fails on the new engine, the
 bump is the change under test and belongs in its own PR, never smuggled
 in with a feature.

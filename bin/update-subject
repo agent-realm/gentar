@@ -1,0 +1,524 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Ramazan Polat
+"""Move an adopter's gentar/ to another gentar release.
+
+    gentar/run.sh --update [<ref>] [--write]              from the adopter
+    bin/update-subject --repo <dir> [--to <ref>] [--write]   from a gentar checkout
+
+The second form is for adopters whose run.sh has no --update yet (0.12.0 and
+older). Either way the NEW gentar does the updating, so a fix to this script
+reaches every adopter.
+
+It replaces the kit's files with the target ref's copies, runs the migrations
+between the two scenario formats, and compares gentar/run.sh --check before
+and after. Scenarios, policy.toml, hooks.py and README.md are the adopter's:
+only a migration may touch them.
+
+Nothing is written unless --write is given. Then the result is ONE commit on a
+new branch. It is built and checked in a scratch clone, and the branch is
+created last, so an interrupted update leaves no branch, and the adopter's
+working files are never touched.
+
+Exit codes: 0 done, or nothing to do - 1 the updated tree does not pass its
+checks - 2 a refusal (an edited kit file, an unknown ref, a branch that exists).
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import importlib.util
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    try:
+        import tomli as tomllib             # type: ignore[no-redef]
+    except ModuleNotFoundError:
+        print("update refused: needs python 3.11+, or tomli on an older one", file=sys.stderr)
+        sys.exit(2)
+
+ENGINE = Path(__file__).resolve().parent.parent
+UPSTREAM = "https://github.com/agent-realm/gentar"
+RELEASE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+PIN = re.compile(rb"^REF=\$\{GENTAR_REF:-([A-Za-z0-9._/-]+)\}", re.M)
+KIT_PLAN = "subject-template/gentar/plan.py"
+MIRROR_KIT = "subject-template/mirror/arena"
+
+
+class Refuse(Exception):
+    pass
+
+
+def clean_env():
+    """The environment without what git sets inside a hook (GIT_DIR and
+    friends), which would point every command below at another repository."""
+    return {k: v for k, v in os.environ.items()
+            if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX",
+                         "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES")}
+
+
+def git(repo, *args, ok=False, text=True):
+    """git's stdout. ok=True: None instead of a refusal when git fails."""
+    p = subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
+                       env={**clean_env(), "GIT_TERMINAL_PROMPT": "0"})
+    if p.returncode != 0:
+        if ok:
+            return None
+        raise Refuse(f"git {args[0]} failed in {repo}: "
+                     f"{p.stderr.decode(errors='replace').strip()}")
+    return p.stdout.decode(errors="replace").strip() if text else p.stdout
+
+
+def blob(repo, rev, path):
+    """(mode, bytes) of a file at a revision, or None."""
+    row = git(repo, "ls-tree", rev, "--", path, ok=True)
+    if not row or row.split()[1] != "blob":
+        return None
+    mode, _, sha = row.split()[:3]
+    return mode, git(repo, "cat-file", "blob", sha, text=False)
+
+
+# ---- the gentar side ----------------------------------------------------
+
+def release(ref):
+    m = RELEASE.fullmatch(ref or "")
+    return tuple(map(int, m.groups())) if m else None
+
+
+def newest_release():
+    """The highest vX.Y.Z tag of the engine's origin (its own tags when the
+    origin cannot be asked). A release candidate is never picked."""
+    rows = git(ENGINE, "ls-remote", "--tags", "--refs", "origin", ok=True)
+    names = ([r.split("refs/tags/", 1)[-1] for r in rows.splitlines()] if rows
+             else (git(ENGINE, "tag", "-l", ok=True) or "").splitlines())
+    names = [n for n in names if release(n)]
+    if not names:
+        raise Refuse("no gentar release found; name a ref to update to")
+    return max(names, key=release)
+
+
+def resolve(ref):
+    """A tag, a branch or a commit id of the engine -> its commit id."""
+    if not re.fullmatch(r"[A-Za-z0-9._/][A-Za-z0-9._/-]*", ref):
+        raise Refuse(f"bad ref: {ref!r}")
+    for attempt in range(2):
+        for name in (f"refs/tags/{ref}", f"refs/remotes/origin/{ref}", f"refs/heads/{ref}",
+                     ref if re.fullmatch(r"[0-9a-f]{7,40}", ref) else None):
+            sha = name and git(ENGINE, "rev-parse", "-q", "--verify", name + "^{commit}", ok=True)
+            if sha:
+                return sha
+        if attempt == 0:
+            git(ENGINE, "fetch", "-q", "origin", f"refs/tags/{ref}:refs/tags/{ref}", ok=True)
+    raise Refuse(f"gentar has no ref {ref!r}")
+
+
+def kit_of(sha, ref):
+    """What the kit was at a commit, read from that commit's own plan.py."""
+    src = blob(ENGINE, sha, KIT_PLAN)
+    found = {}
+    for node in ast.parse(src[1]).body if src else ():
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            if node.targets[0].id in ("KIT_FILES", "OPTIONAL_KIT_FILES", "MIRROR_WORKFLOW"):
+                found[node.targets[0].id] = ast.literal_eval(node.value)
+    if "KIT_FILES" not in found:
+        raise Refuse(f"gentar {ref} has no kit file list (it starts at v0.4.0); "
+                     "copy that kit by hand")
+    return found
+
+
+def kit_files(kit, mirror):
+    files = dict(kit["KIT_FILES"])
+    if mirror and "MIRROR_WORKFLOW" in kit:
+        files[".github/workflows/gentar-arena.yml"] = kit["MIRROR_WORKFLOW"]
+    return files
+
+
+def format_of(sha):
+    b = blob(ENGINE, sha, "migrations/FORMAT")
+    return int(b[1]) if b else 1
+
+
+# ---- the adopter side ---------------------------------------------------
+
+def toml_at(repo, rev, path):
+    b = blob(repo, rev, path)
+    if not b:
+        return {}
+    try:
+        return tomllib.loads(b[1].decode())
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise Refuse(f"{path}: not valid TOML: {exc}") from None
+
+
+def adopter(repo, head):
+    """What the update needs to know, from the last COMMIT."""
+    run = blob(repo, head, "gentar/run.sh")
+    if not run:
+        raise Refuse(f"{repo} has no committed gentar/run.sh: it is not adapted "
+                     "(AGENTS.md, 'Adapting gentar into a repo')")
+    pin = PIN.search(run[1])
+    policy = toml_at(repo, head, "gentar/policy.toml")
+    fmt = toml_at(repo, head, "gentar/engine.toml").get("format", 1)
+    if not isinstance(fmt, int) or isinstance(fmt, bool) or fmt < 1:
+        raise Refuse(f"gentar/engine.toml: format must be a whole number, not {fmt!r}")
+    return {"pin": pin.group(1).decode() if pin else None, "format": fmt,
+            "mirror": (policy.get("arena") or {}).get("bench") == "mirror",
+            "allowed": set((policy.get("check") or {}).get("allow_drift") or [])}
+
+
+def edited_files(repo, head, base_sha, files, allowed):
+    """(refused, kept): kit files that are not the pinned release's copy."""
+    refused, kept = [], []
+    for mine, theirs in files.items():
+        has, path = blob(repo, head, mine), repo / mine
+        here = path.read_bytes() if path.is_file() else None
+        if here != (has[1] if has else None):
+            refused.append(f"{mine}: has uncommitted changes")
+            continue
+        base = blob(ENGINE, base_sha, theirs)
+        if has and (not base or has[1] != base[1]):
+            if mine in allowed:
+                kept.append(mine)
+            else:
+                refused.append(f"{mine}: edited here; it is not the pinned kit's copy")
+    return refused, kept
+
+
+# ---- building the new tree ----------------------------------------------
+
+def put(root, path, mode, data):
+    p = root / path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+    p.chmod(0o755 if mode == "100755" else 0o644)
+
+
+def apply_kit(root, base_sha, base, target_sha, target, kept):
+    """Replace the kit's files under root. Returns lines worth saying."""
+    said = []
+    for mine, theirs in target["files"].items():
+        if mine in kept:
+            old, new = base["files"].get(mine), theirs
+            a = blob(ENGINE, base_sha, old) if old else None
+            b = blob(ENGINE, target_sha, new)
+            moved = "changed" if a != b else "did not change"
+            said.append(f"kept {mine}: your edited copy ([check] allow_drift); gentar's own "
+                        f"copy {moved} between the two refs")
+            if a != b and a and b:
+                said.append(f"  see: git -C <gentar> diff {base_sha[:12]}:{old} "
+                            f"{target_sha[:12]}:{new}")
+            continue
+        new = blob(ENGINE, target_sha, theirs)
+        if not new:
+            raise Refuse(f"gentar's kit lists {theirs} but does not have it")
+        present = (root / mine).exists()
+        if not present and mine in target["optional"] and mine in base["files"]:
+            continue                 # an optional file this repository left out
+        if not present:
+            said.append(f"added {mine}: new in the kit")
+        put(root, mine, *new)
+    for mine in set(base["files"]) - set(target["files"]) - set(kept):
+        if (root / mine).exists():
+            (root / mine).unlink()
+            said.append(f"removed {mine}: no longer part of the kit")
+    return said
+
+
+def owned(root):
+    """Every file a migration may touch, by path."""
+    out = {}
+    for top in ("gentar", ".github/workflows"):
+        for p in sorted((root / top).rglob("*")):
+            if p.is_file() and not p.is_symlink():
+                out[str(p.relative_to(root))] = p.read_bytes()
+    return out
+
+
+def suites(root):
+    out = {}
+    for p in sorted((root / "gentar/scenarios").glob("*.toml")):
+        try:
+            text = p.read_text()
+            verify = tomllib.loads(text).get("verify") or {}
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+            out[p.stem] = (None, [])
+            continue
+        count = sum(len(v) if isinstance(v, list) else 1 for v in verify.values() if v)
+        out[p.stem] = (count, sorted(x.strip() for x in text.splitlines()
+                                     if x.lstrip().startswith("#")))
+    return out
+
+
+def set_format(root, number):
+    p = root / "gentar/engine.toml"
+    line = f"format = {number}"
+    if p.exists():
+        text, n = re.subn(r"(?m)^format\s*=\s*\d+", line, p.read_text(), count=1)
+        p.write_text(text if n else f"{line}\n{text}")
+    else:
+        p.write_text("# The scenario format this repository is written for. gentar's update\n"
+                     "# command changes it, together with the files.\n" + line + "\n")
+
+
+def migrate(root, have, want, directory=None):
+    """Run to_<n>.py for every format after the adopter's. Each one gets the
+    tree and returns what a person must decide, as strings."""
+    directory = directory or ENGINE / "migrations"
+    said, before = [], suites(root)
+    for n in range(have + 1, want + 1):
+        path = directory / f"to_{n}.py"
+        if not path.exists():
+            raise Refuse(f"gentar has no migration to format {n} ({path.name})")
+        spec = importlib.util.spec_from_file_location(f"gentar_to_{n}", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        said += [f"format {n}, for a person: {x}" for x in mod.migrate(root) or []]
+        once = owned(root)
+        mod.migrate(root)
+        if owned(root) != once:
+            raise Refuse(f"the migration to format {n} changes files again when run twice; "
+                         "that is a gentar bug, nothing was written")
+        set_format(root, n)
+    after = suites(root)
+    for name, (count, comments) in before.items():
+        now = after.get(name)
+        if now is None or now[0] != count or [c for c in comments if c not in now[1]]:
+            raise Refuse(f"migrating {name}.toml lost an assertion or a comment; "
+                         "that is a gentar bug, nothing was written")
+    return said
+
+
+def clone(repo, head, dest):
+    git(repo.parent, "clone", "-q", "--shared", "--no-tags", "--no-checkout", str(repo), str(dest))
+    git(dest, "fetch", "-q", "--tags", "origin")
+    git(dest, "checkout", "-q", "--detach", head)
+
+
+def commit(repo, root, message, keep):
+    """One commit in the scratch clone. The identity is the adopter's; a
+    preview that is thrown away needs none and is never signed."""
+    who = []
+    for key in ("user.name", "user.email"):
+        value = git(repo, "config", key, ok=True)
+        if not value and keep:
+            raise Refuse(f"git has no {key} for {repo}; set it, then run --write again")
+        who += ["-c", f"{key}={value or 'preview'}"]
+    sign = [] if keep else ["-c", "commit.gpgsign=false"]
+    git(root, *who, *sign, "commit", "-q", "--no-verify", "-m", message)
+
+
+# ---- before and after ---------------------------------------------------
+
+VERDICT = re.compile(r"^(\S+)\.toml: (.*)$")
+
+
+def run_check(root, sha, tmp):
+    """gentar/run.sh --check in a scratch tree, against the given engine."""
+    locks = tmp / "locks"
+    locks.mkdir(exist_ok=True)
+    env = {k: v for k, v in clean_env().items()
+           if k not in ("GENTAR_DIR", "GENTAR_CLONE_SSH_KEY", "GENTAR_FORK_PR",
+                        "GENTAR_LOCK_HOLDER_PID", "GITHUB_ACTIONS")}
+    env.update(GENTAR_REF=sha, GENTAR_REPO_URL=str(ENGINE), GENTAR_LOCK_DIR=str(locks))
+    # A group of its own, so that stopping the update stops the suites too.
+    p = subprocess.Popen(["bash", "gentar/run.sh", "--check"], cwd=root, env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        out = p.communicate()[0].decode(errors="replace")
+    except BaseException:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        p.wait()
+        raise
+    verdicts, problems = {}, set()
+    for line in out.splitlines():
+        m = VERDICT.match(line)
+        if m:
+            verdicts[m.group(1)] = m.group(2)
+        elif line.startswith("check: ") and line not in ("check: clean",
+                                                         "check: FAILED (see above)"):
+            problems.add(line)
+    return {"rc": p.returncode, "verdicts": verdicts, "problems": problems, "out": out}
+
+
+def failed(verdict):
+    return verdict is None or "FAILURE" in verdict
+
+
+def got_worse(a, b):
+    """What the update broke: [] when the new tree is no worse than the old."""
+    if b["rc"] == 0:
+        return []
+    worse = [f"{n}: {a['verdicts'].get(n, 'not run')} -> {v}"
+             for n, v in b["verdicts"].items() if failed(v) and not failed(a["verdicts"].get(n))]
+    worse += [f"{n}: not run any more" for n in a["verdicts"] if n not in b["verdicts"]]
+    worse += sorted(b["problems"] - a["problems"])
+    if not worse and a["rc"] != b["rc"]:
+        worse = [f"gentar/run.sh --check exits {b['rc']} (it exited {a['rc']} before)"]
+    return worse
+
+
+# ---- the command --------------------------------------------------------
+
+def notes_between(base_ref, target_ref, target_sha):
+    lo, hi = release(base_ref), release(target_ref)
+    names = git(ENGINE, "ls-tree", "--name-only", target_sha, "docs/releases/", ok=True) or ""
+    vs = sorted(filter(None, (release(Path(n).stem) for n in names.splitlines())))
+    return [f"{UPSTREAM}/blob/{target_sha[:12]}/docs/releases/v{'.'.join(map(str, v))}.md"
+            for v in vs if (not lo or v > lo) and (not hi or v <= hi)]
+
+
+def update(args, tmp):
+    top = git(args.repo, "rev-parse", "--show-toplevel", ok=True)
+    if not top:
+        raise Refuse(f"{args.repo} is not a git checkout")
+    repo = Path(top)
+    head = git(repo, "rev-parse", "-q", "--verify", "HEAD", ok=True)   # once: it may move
+    if not head:
+        raise Refuse(f"{repo} has no commit yet")
+    me = adopter(repo, head)
+    base_ref = args.base or me["pin"]
+    if not base_ref:
+        raise Refuse("gentar/run.sh names no pinned ref; say which one it came from: --from <ref>")
+    target_ref = args.to or newest_release()
+    base_sha, target_sha = resolve(base_ref), resolve(target_ref)
+    want = format_of(target_sha)
+    if want < me["format"]:
+        raise Refuse(f"these scenarios are format {me['format']}; gentar {target_ref} reads "
+                     f"format {want}. There is no way back through a migration: use git")
+    base, target = kit_of(base_sha, base_ref), kit_of(target_sha, target_ref)
+    for k in (base, target):
+        k["files"] = kit_files(k, me["mirror"])
+        k["optional"] = set(k.get("OPTIONAL_KIT_FILES", ()))
+    refused, kept = edited_files(repo, head, base_sha, base["files"], me["allowed"])
+    if refused:
+        raise Refuse("a gentar file was changed in this repository, so nothing was updated:\n"
+                     + "\n".join(f"  {r}" for r in refused)
+                     + f"\nPut gentar {base_ref}'s copy back and move the change to hooks.py or "
+                       "policy.toml, or name the file in [check] allow_drift to keep it.")
+    branch = args.branch or f"gentar/update-{target_ref.replace('/', '-')}"
+    if args.write:
+        if git(repo, "check-ref-format", "--branch", branch, ok=True) is None:
+            raise Refuse(f"bad branch name: {branch!r}")
+        if git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}", ok=True):
+            raise Refuse(f"branch {branch} already exists; delete it or pass --branch <name>")
+
+    print(f"gentar {base_ref} -> {target_ref} ({target_sha[:12]}), scenario format "
+          + (f"{want}, unchanged" if want == me["format"] else f"{me['format']} -> {want}"))
+    new = tmp / "new"
+    clone(repo, head, new)
+    said = apply_kit(new, base_sha, base, target_sha, target, kept)
+    if want != me["format"]:
+        said += migrate(new, me["format"], want)
+    git(new, "add", "-A", "-f", ".")          # a fresh clone holds nothing else
+    stat = git(new, "diff", "--cached", "--stat=100")
+    for line in said:
+        print(f"  {line}")
+    if not stat:
+        print("already current: nothing to change")
+        return 0
+    print(stat)
+    own = [p for p in git(new, "diff", "--cached", "--name-only").splitlines()
+           if p not in target["files"] and p not in base["files"]]
+    print("your own files: " + (", ".join(own) + " (migrated)" if own else "not touched"))
+    commit(repo, new, f"gentar: update from {base_ref} to {target_ref}\n\n"
+                      f"gentar commit {target_sha}. Made by gentar's update command.", args.write)
+
+    if args.check:
+        old = tmp / "old"
+        clone(repo, head, old)
+        print("checking before and after (gentar/run.sh --check, no bench): every suite "
+              "dry-runs twice...", flush=True)
+        a, b = run_check(old, base_sha, tmp), run_check(new, target_sha, tmp)
+        was, now = suites(old), suites(new)
+        for name in sorted(set(was) | set(now)):
+            counts = [str((s.get(name) or ("-",))[0]) for s in (was, now)]
+            va, vb = (x["verdicts"].get(name, "not run") for x in (a, b))
+            print(f"  {name}: assertions {' -> '.join(counts)}, "
+                  + (f"{va}" if va == vb else f"{va} -> {vb}"))
+        worse = got_worse(a, b)
+        if worse:
+            print("the updated tree does not pass its checks, so nothing was written:",
+                  file=sys.stderr)
+            for w in worse:
+                print(f"  {w}", file=sys.stderr)
+            if not b["verdicts"]:
+                print("  last lines of the check:", file=sys.stderr)
+                for line in b["out"].splitlines()[-15:]:
+                    print(f"    {line}", file=sys.stderr)
+            print("to fix the rest by hand on a branch: add --write --no-check", file=sys.stderr)
+            return 1
+        print("check: " + ("clean" if b["rc"] == 0 else
+                           "fails as it did before the update; no suite got worse"))
+    else:
+        print("checks NOT run (--no-check): run gentar/run.sh --check on the branch")
+
+    notes = notes_between(base_ref, target_ref, target_sha)
+    if notes:
+        print("read before merging:")
+        for n in notes:
+            print(f"  {n}")
+    left = git(new, "grep", "-n", "-F", base_ref, "HEAD", "--", "gentar", ok=True) or ""
+    left = [x.split(":", 1)[1] for x in left.splitlines()
+            if x.split(":", 2)[1] not in target["files"]]
+    if left and base_ref != target_ref:
+        print(f"your own files that still say {base_ref} (yours to edit):")
+        for x in left[:10]:
+            print(f"  {x[:120]}")
+    if me["mirror"]:
+        moved = git(ENGINE, "diff", "--name-only", base_sha, target_sha, "--", MIRROR_KIT)
+        print("your arena mirror repository holds gentar files of its own: "
+              + ("copy these there by hand: " + ", ".join(moved.split()) if moved
+                 else "none changed"))
+    if release(target_ref) is None:
+        print(f"{target_ref} is not a release, and its run.sh still pins the last one: run it "
+              f"with GENTAR_REF={target_sha}")
+    if not args.write:
+        print("nothing written. --write puts this in one commit on a new branch")
+        return 0
+    git(repo, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", "--no-tags",
+        str(new), f"HEAD:refs/heads/{branch}")
+    print(f"written: branch {branch}, one commit. Your working files are as they were")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="gentar/run.sh --update", description=__doc__.split("\n")[0])
+    ap.add_argument("--repo", default=".", help="the adopter's checkout (default: here)")
+    ap.add_argument("--to", help="tag, branch or commit of gentar (default: the newest release)")
+    ap.add_argument("--from", dest="base", help="the ref the current kit files came from "
+                                                "(default: the pin in gentar/run.sh)")
+    ap.add_argument("--write", action="store_true", help="commit the result on a new branch")
+    ap.add_argument("--branch", help="that branch's name (default: gentar/update-<ref>)")
+    ap.add_argument("--no-check", dest="check", action="store_false",
+                    help="skip the before-and-after check")
+    args = ap.parse_args(argv)
+
+    def stop(signum, _frame):
+        raise SystemExit(128 + signum)
+    signal.signal(signal.SIGTERM, stop)
+    tmp = Path(tempfile.mkdtemp(prefix="gentar-update-"))
+    try:
+        return update(args, tmp)
+    except Refuse as exc:
+        print(f"update refused: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

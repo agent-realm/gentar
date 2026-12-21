@@ -285,6 +285,33 @@ def route_names(policy):
     return list(names)
 
 
+def format_problem(engine_root):
+    """Why these scenarios and this engine do not fit, or None. The engine's
+    number is its migrations/FORMAT, the repository's is `format` in
+    gentar/engine.toml; either one missing means 1."""
+    f = Path(engine_root) / "migrations" / "FORMAT"
+    reads = int(f.read_text()) if f.exists() else 1
+    own, mine = HERE / "engine.toml", 1
+    if own.exists():
+        try:
+            data = tomllib.loads(own.read_text())
+        except tomllib.TOMLDecodeError as exc:
+            raise Refuse(f"engine.toml: not valid TOML: {exc}")
+        unknown = sorted(set(data) - {"format"})
+        if unknown:
+            raise Refuse(f"engine.toml: unknown key(s): {', '.join(unknown)} (known: format)")
+        mine = data.get("format", 1)
+        if not isinstance(mine, int) or isinstance(mine, bool) or mine < 1:
+            raise Refuse(f"engine.toml: format must be a whole number, not {mine!r}")
+    if mine > reads:
+        return (f"these scenarios are format {mine}, and this gentar reads format {reads}: "
+                "they need a newer gentar (GENTAR_REF, or the pin in gentar/run.sh)")
+    if mine < reads:
+        return (f"these scenarios are format {mine}, and this gentar reads format {reads}: "
+                "migrate them with gentar/run.sh --update")
+    return None
+
+
 def _strings(v, where):
     if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
         raise Refuse(f"{where} must be a list of strings")
@@ -710,6 +737,10 @@ def docs_problems(repo):
 def lint(policy, engine_root):
     """Problems, as strings. Empty = clean."""
     problems = []
+    # 0. the scenario format: this engine must read what is written here
+    fmt = format_problem(engine_root)
+    if fmt:
+        problems.append(fmt)
     # 1. credentials: a flat list holding an endpoint-looking name reads like
     #    a pair and means "either one" -- the token wins alone and the URL is
     #    dropped (the first real adopter's bug). Nest the pair.
@@ -1069,6 +1100,11 @@ def main(argv):
                                  ";".join(" ".join(g) for g in x["groups"]),
                                  " ".join(x["forwarded"])]))
             return 0
+        if cmd == "format" and len(argv) == 3:    # run.sh, before a bench run
+            why = format_problem(argv[2])
+            if why:
+                raise Refuse(why)
+            return 0
         policy = load_policy()
         if cmd == "plan":
             emit(plan(os.environ, policy))
@@ -1106,7 +1142,7 @@ def main(argv):
         print(f"plan: {exc}", file=sys.stderr)
         return 2
     print("usage: gentar/plan.py plan | lint [engine-root] | gate-config | arena-config | "
-          "route | scenarios | stage-tree <repo> <dest> | stage-git <repo> <dest> | "
+          "route | scenarios | format <engine-root> | stage-tree <repo> <dest> | stage-git <repo> <dest> | "
           "review <ref>",
           file=sys.stderr)
     return 2

@@ -14,7 +14,7 @@ can hand to an agent to fix what failed.
 | trigger | `.github/workflows/gentar-arena.yml` (the central arena's dispatch job is retired, 2026-10-12) | the kit's, unedited |
 | run policy | `policy.toml` — which suites run when (see "Run policy") | see file |
 | dry-run hooks | `hooks.py` — `prepare()`, `HIDE_FROM_PATH`, `SKIP_STEP_SUBSTR` | see file |
-| engine pin | the `GENTAR_REF` default in the kit's `run.sh` — a release tag, re-fetched every run; moved by re-copying the kit from a newer tag | `v0.12.0` |
+| engine pin | the `GENTAR_REF` default in the kit's `run.sh` — a release tag, re-fetched every run; moved by `gentar/run.sh --update` | `v0.12.0` |
 
 ## Quickstart (local)
 
@@ -175,10 +175,11 @@ together.
   leaves main red in between, and a red main teaches people to ignore
   the arena.
 - **The engine changed** — nothing happens until someone bumps the pin:
-  re-copy the kit's files from the newer engine tag (the pin is the
+  `gentar/run.sh --update` shows what a newer engine changes, and
+  `--update --write` puts it in one commit on a new branch (the pin is the
   `GENTAR_REF` default in `run.sh`, and `--check` fails on an edited kit
-  file). That is a deliberate change: bump, run every suite, commit the
-  bump on its own with the outcome in the message.
+  file). `--check` says when a newer release is out. That is a deliberate
+  change: update, run every suite, merge it on its own.
 - **The repo grew behaviour nothing asserts** — the case with no
   failure. Existing suites still pass, the board stays green, and
   coverage decays quietly. Nothing catches this by running; someone has

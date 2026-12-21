@@ -22,6 +22,21 @@ Adopters pin a release tag, not a branch.
 
 ## Unreleased
 
+### Added
+- **`gentar/run.sh --update [<ref>] [--write]`** moves an adopter to another gentar ref: it
+  replaces the kit's files, runs `--check` before and after, and shows the change. `--write`
+  puts it in one commit on a new branch; the working files are never touched, and an
+  interrupted update leaves nothing. An edited kit file is refused by name. Adopters on 0.12.0 or
+  older run `bin/update-subject --repo <dir>` from a gentar checkout
+  ([guide](docs/guides/update-an-adoption.md)).
+- **The scenario format has a number.** `migrations/FORMAT` is the engine's, `format` in
+  `gentar/engine.toml` the adopter's, and 1 without that file. A run whose two numbers differ is
+  refused, naming the side that is behind. A release that raises it ships the migration
+  `--update` runs, and frozen suites hold every release to the current number.
+- **`--check` says when a newer gentar release is out.** A notice; it never fails.
+
+Kit files changed: `run.sh`, `plan.py`.
+
 ### Changed
 - **`bin/bench-host-provision` claims the account's arena lock root.** On
   rootless Docker the kit keeps an account's locks in

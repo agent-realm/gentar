@@ -59,6 +59,11 @@ done
 # --route says which secrets [secrets] route names, whether each arrived and
 # which suites ask for it -- names only, never a value.
 #
+# --update [<ref>] [--write] moves the kit's files to another gentar release
+# (default: the newest) and migrates the scenarios if their format changed.
+# It shows the change; --write puts it in one commit on a new branch. The
+# NEW gentar does it (its bin/update-subject; --help there lists the rest).
+#
 # --plan prints what this CI event should run under gentar/policy.toml (the
 # kit's plan job; see plan.py). --check is phase 1's bench-free half:
 # stage the engine, lint the adaptation, dry-run every suite. Neither
@@ -70,6 +75,7 @@ DOWN_ONLY=0
 SWEEP=0
 CHECK_ONLY=0
 ROUTE_ONLY=0
+UPDATE_ONLY=0
 case "${1:-}" in
   --stage-engine) STAGE_ONLY=1; shift ;;
   --review)       REVIEW_ONLY=1; shift
@@ -83,13 +89,14 @@ case "${1:-}" in
   --sweep)        SWEEP=1; shift ;;
   --check)        CHECK_ONLY=1; shift ;;
   --route)        ROUTE_ONLY=1; shift ;;
+  --update)       UPDATE_ONLY=1; shift ;;
   --plan)         exec python3 "$(cd "$(dirname "$0")" && pwd)/plan.py" plan ;;
 esac
 
-if [ "$STAGE_ONLY$REVIEW_ONLY$DOWN_ONLY$SWEEP$CHECK_ONLY$ROUTE_ONLY" = 000000 ]; then
+if [ "$STAGE_ONLY$REVIEW_ONLY$DOWN_ONLY$SWEEP$CHECK_ONLY$ROUTE_ONLY$UPDATE_ONLY" = 0000000 ]; then
   # A usage error is a refusal: exit 2. (`${1:?…}` exits 1 or 127.)
   if [ $# -lt 1 ]; then
-    echo "usage: gentar/run.sh [--stage-engine|--review [--since <ref>]|--sweep|--down|--check|--route|--plan] <scenario> [more scenarios...]" >&2
+    echo "usage: gentar/run.sh [--stage-engine|--review [--since <ref>]|--sweep|--down|--check|--route|--update [<ref>] [--write]|--plan] <scenario> [more scenarios...]" >&2
     exit 2
   fi
   SCENARIO=$1
@@ -99,6 +106,62 @@ else
 fi
 HERE=$(cd "$(dirname "$0")" && pwd)          # <repo>/gentar
 REPO=$(dirname "$HERE")
+
+# Where the engine comes from. The default is a plain anonymous https
+# clone of the upstream repo, which is all a public engine needs.
+#
+#   GENTAR_REPO_URL      any git URL — your fork, an internal mirror, or
+#                        a local path. Use it and nothing below applies.
+#   GENTAR_CLONE_SSH_KEY path to a read-only deploy key, for the case
+#                        where the engine repo is PRIVATE: https then
+#                        fails on a CI runner (a laptop may still pass
+#                        via a credential helper, which is how the
+#                        difference hides until CI). Setting it switches
+#                        the default URL to ssh and pins the identity.
+GENTAR_REPO_URL=${GENTAR_REPO_URL:-}
+if [ -n "$GENTAR_REPO_URL" ]; then
+  CLONE_URL=$GENTAR_REPO_URL
+elif [ -n "${GENTAR_CLONE_SSH_KEY:-}" ]; then
+  CLONE_URL=git@github.com:agent-realm/gentar.git
+else
+  CLONE_URL=https://github.com/agent-realm/gentar
+fi
+if [ -n "${GENTAR_CLONE_SSH_KEY:-}" ]; then
+  export GIT_SSH_COMMAND="ssh -i $GENTAR_CLONE_SSH_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+fi
+
+newest_release() {            # tag names on stdin -> the highest vX.Y.Z, or nothing
+  { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sed 's/^v//' \
+    | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | sed 's/^/v/'
+}
+
+# --update, before anything reads the scenarios: the ones being updated may
+# be in a format this kit no longer reads. It works in clones of its own and
+# touches neither .arena nor a running arena, so it takes no lock.
+if [ "$UPDATE_ONLY" = 1 ]; then
+  want=""
+  case "${1:-}" in ''|-*) ;; *) want=$1; shift ;; esac
+  case "$want" in *[!A-Za-z0-9._/-]*) echo "bad ref: $want" >&2; exit 2 ;; esac
+  upd=$(mktemp -d "${TMPDIR:-/tmp}/gentar-engine.XXXXXX")
+  trap 'rm -rf "$upd"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  git clone -q "$CLONE_URL" "$upd/engine" || { echo "cannot clone gentar from $CLONE_URL" >&2; exit 2; }
+  [ -n "$want" ] || want=$(git -C "$upd/engine" tag -l | newest_release)
+  [ -n "$want" ] || { echo "no gentar release found at $CLONE_URL" >&2; exit 2; }
+  if ! git -C "$upd/engine" fetch -q origin "$want" \
+     || ! git -C "$upd/engine" checkout -q --detach FETCH_HEAD; then
+    echo "gentar has no ref $want at $CLONE_URL" >&2; exit 2
+  fi
+  if [ ! -x "$upd/engine/bin/update-subject" ]; then
+    echo "gentar $want has no update command; from a newer gentar checkout run:" >&2
+    echo "  bin/update-subject --repo $REPO --to $want" >&2
+    exit 2
+  fi
+  rc=0
+  "$upd/engine/bin/update-subject" --repo "$REPO" --to "$want" "$@" || rc=$?
+  exit "$rc"
+fi
 
 # Every suite's facts come from `plan.py scenarios`, which reads the TOML
 # with a TOML parser. The shell's own reading (awk and grep) diverged from
@@ -618,9 +681,9 @@ ARENA=${GENTAR_DIR:-$HERE/.arena}
 # every adopter's suites can change behaviour on a day nobody touched
 # this repo. That already happened once — the kit advertised a scenario
 # feature the engine's tip did not parse yet, and adopters saw a load
-# error they had not caused. Adopters bump it deliberately by re-copying
-# the kit from a newer tag (this default comes with it), running their
-# suites, and committing the bump as its own change; the engine's release
+# error they had not caused. Adopters bump it deliberately, with
+# --update (this default comes with the new kit), running their suites,
+# and committing the bump as its own change; the engine's release
 # moves the default. GENTAR_REF overrides it for one run, and `main` stays
 # available for anyone tracking the engine on purpose.
 REF=${GENTAR_REF:-v0.12.0}
@@ -731,29 +794,6 @@ case "$REF" in
   ''|*[!A-Za-z0-9._/-]*) echo "bad GENTAR_REF: $REF" >&2; exit 2 ;;
 esac
 
-# Where the engine comes from. The default is a plain anonymous https
-# clone of the upstream repo, which is all a public engine needs.
-#
-#   GENTAR_REPO_URL      any git URL — your fork, an internal mirror, or
-#                        a local path. Use it and nothing below applies.
-#   GENTAR_CLONE_SSH_KEY path to a read-only deploy key, for the case
-#                        where the engine repo is PRIVATE: https then
-#                        fails on a CI runner (a laptop may still pass
-#                        via a credential helper, which is how the
-#                        difference hides until CI). Setting it switches
-#                        the default URL to ssh and pins the identity.
-GENTAR_REPO_URL=${GENTAR_REPO_URL:-}
-if [ -n "$GENTAR_REPO_URL" ]; then
-  CLONE_URL=$GENTAR_REPO_URL
-elif [ -n "${GENTAR_CLONE_SSH_KEY:-}" ]; then
-  CLONE_URL=git@github.com:agent-realm/gentar.git
-else
-  CLONE_URL=https://github.com/agent-realm/gentar
-fi
-if [ -n "${GENTAR_CLONE_SSH_KEY:-}" ]; then
-  export GIT_SSH_COMMAND="ssh -i $GENTAR_CLONE_SSH_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-fi
-
 # The host lock, before the first write to anything a running arena of
 # this subject reads: the engine checkout here, subjects/<subject> below.
 # Taken later, a run waiting behind another fetched a new engine and
@@ -803,8 +843,21 @@ cd "$ARENA"
 if [ "$STAGE_ONLY" = 1 ]; then
   echo "engine staged: $ARENA @ $REF ($sha)" >&2
   echo "arena env: $ARENA/.env" >&2
+  # A newer release is said here, and so in every --check; it never fails
+  # anything. The tags came with the fetch above: no further network.
+  newest=$(git -C "$ARENA" tag -l | newest_release)
+  if [ "$(printf '%s\n' "$REF" | newest_release)" = "$REF" ] && [ "$newest" != "$REF" ] \
+     && [ "$(printf '%s\n%s\n' "$REF" "$newest" | newest_release)" = "$newest" ]; then
+    msg="gentar $newest is out; this repository pins $REF. See the change: gentar/run.sh --update"
+    echo "$msg" >&2
+    [ "${GITHUB_ACTIONS:-}" != true ] || echo "::notice title=gentar update::$msg"
+  fi
   exit 0
 fi
+
+# Scenarios in another format than this engine reads are refused here, before
+# an image is built, with the way out (--check says the same through lint).
+python3 "$HERE/plan.py" format "$ARENA" || exit 2
 
 # Stage THIS checkout (working tree, uncommitted changes included) as
 # the subject: the files git would ship, tracked plus untracked ones it

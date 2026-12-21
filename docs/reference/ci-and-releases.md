@@ -77,7 +77,9 @@ Cutting a release:
    `subject-template/gentar/run.sh`, and the kit READMEs).
 2. Write the release document, `docs/releases/v$(cat VERSION).md`: what
    changed and why, the upgrade note for adopters, any lifted guard, any
-   cleanup an adopter must do, and known limits.
+   cleanup an adopter must do, and known limits. A change that refuses or
+   rereads files the last release accepted raises the scenario format, with
+   its migration ([`migrations/README.md`](../../migrations/README.md)).
 3. Add the `CHANGELOG.md` entry, pointing to that document.
 4. Land 1–3 through a reviewed release PR, merged as a merge commit.
 5. Prove the merge commit on the mirror. Dispatch its gate on that sha
