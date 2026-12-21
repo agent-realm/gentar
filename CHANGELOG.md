@@ -36,7 +36,12 @@ Adopters pin a release tag, not a branch.
   not change what a file says unless it declares it, and every declared change is printed.
 - **`--check` says when a newer gentar release is out.** A notice; it never fails.
 
-Kit files changed: `run.sh`, `plan.py`.
+Kit files changed: `run.sh`, `plan.py`, `dryrun.py`.
+
+### Fixed
+- **The dry-run removes its scratch homes when they hold read-only directories.** Go's module
+  cache is made of them, and each such home stayed in the temp directory without a word. One that
+  still cannot be removed is named.
 
 ### Changed
 - **`bin/bench-host-provision` claims the account's arena lock root.** On

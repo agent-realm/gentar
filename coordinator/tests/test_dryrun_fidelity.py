@@ -44,6 +44,13 @@ class _ScratchAdoption(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        # The dry-run keeps the scratch home of a suite that fails, and many
+        # fail here on purpose: they go with this test's own directory.
+        old = os.environ.get("TMPDIR")
+        self.addCleanup(lambda: os.environ.pop("TMPDIR", None) if old is None
+                        else os.environ.__setitem__("TMPDIR", old))
+        os.environ["TMPDIR"] = str(self.tmp)
         repo = self.tmp / "repo"
         (repo / "gentar" / "scenarios").mkdir(parents=True)
         for f in ("dryrun.py", "plan.py"):

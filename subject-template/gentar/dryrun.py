@@ -143,6 +143,23 @@ def _load_hooks() -> None:
 _load_hooks()
 
 
+def discard(home: str) -> None:
+    """Remove a scratch home, read-only directories in it too: Go's module
+    cache is made of them, and rmtree alone left those homes behind without
+    a word. One that still cannot be removed is said."""
+    for d, subs, _ in os.walk(home):
+        for s in subs:
+            p = os.path.join(d, s)
+            try:
+                if not os.path.islink(p):
+                    os.chmod(p, 0o700)
+            except OSError:
+                pass
+    shutil.rmtree(home, ignore_errors=True)
+    if os.path.exists(home):
+        print(f"dryrun: could not remove the scratch home {home}", file=sys.stderr)
+
+
 def scratch_home() -> str:
     home = tempfile.mkdtemp(prefix="dryrun-home-")
     bindir = Path(home, ".local/bin")
@@ -609,12 +626,12 @@ def main() -> int:
             except Exception as exc:
                 print(f"{p.name}: FAILURE (bench only, but the scenario does not parse: {exc})")
                 fails += 1
-                shutil.rmtree(home, ignore_errors=True)
+                discard(home)
                 continue
             print(f"{p.name}: UNVERIFIED (bench only: {why})")
             if os.environ.get("GENTAR_DRYRUN_UNVERIFIED") != "ok":
                 fails += 1
-            shutil.rmtree(home, ignore_errors=True)
+            discard(home)
             continue
         # A suite that does not parse (not TOML, no usable [scenario], a
         # schema error) fails in run_one whatever it declares, so nothing is
@@ -649,7 +666,7 @@ def main() -> int:
                       "the dry-run cannot)")
                 if os.environ.get("GENTAR_DRYRUN_UNVERIFIED") != "ok":
                     fails += 1
-                shutil.rmtree(home, ignore_errors=True)
+                discard(home)
                 continue
         hidden = set(os.listdir(bindir)) | set(HIDE_FROM_PATH)
         env["PATH"] = sealed_path(home, hidden)
@@ -658,7 +675,7 @@ def main() -> int:
         if failed:
             print(f"  scratch home kept for inspection: {home}")
         else:
-            shutil.rmtree(home, ignore_errors=True)
+            discard(home)
     return 1 if fails else 0
 
 

@@ -462,13 +462,14 @@ VERDICT = re.compile(r"^(\S+)\.toml: (.*)$")
 def run_check(root, sha, tmp, label):
     """gentar/run.sh --check in a scratch tree, against the given engine. Each
     suite is named as it finishes: a large repository takes minutes."""
-    locks = tmp / "locks"
+    locks, homes = tmp / "locks", tmp / "t"
     locks.mkdir(exist_ok=True)
+    homes.mkdir(exist_ok=True)         # scratch homes, so that they go with tmp
     env = {k: v for k, v in clean_env().items()
            if k not in ("GENTAR_DIR", "GENTAR_CLONE_SSH_KEY", "GENTAR_FORK_PR",
                         "GENTAR_LOCK_HOLDER_PID", "GITHUB_ACTIONS")}
     env.update(GENTAR_REF=sha, GENTAR_REPO_URL=str(ENGINE), GENTAR_LOCK_DIR=str(locks),
-               PYTHONUNBUFFERED="1")
+               TMPDIR=str(homes), PYTHONUNBUFFERED="1")
     # A group of its own, so that stopping the update stops the suites too.
     p = subprocess.Popen(["bash", "gentar/run.sh", "--check"], cwd=root, env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
@@ -522,6 +523,24 @@ def got_worse(a, b):
     if not worse and b["rc"] not in (0, a["rc"]):
         worse = [f"gentar/run.sh --check exits {b['rc']} (it exited {a['rc']} before)"]
     return worse
+
+
+def discard(tmp):
+    """Remove the scratch directory: a suite just stopped may still be writing
+    in it, and Go's module cache is made of read-only directories."""
+    for _ in range(20):
+        for d, subs, _files in os.walk(tmp):
+            for p in (os.path.join(d, s) for s in subs):
+                try:
+                    if not os.path.islink(p):
+                        os.chmod(p, 0o700)
+                except OSError:
+                    pass
+        shutil.rmtree(tmp, ignore_errors=True)
+        if not tmp.exists():
+            return
+        time.sleep(0.1)
+    print(f"could not remove {tmp}", file=sys.stderr)
 
 
 # ---- the command --------------------------------------------------------
@@ -687,7 +706,8 @@ def main(argv=None):
     signal.pthread_sigmask(signal.SIG_BLOCK, signals)
     for s in signals:
         signal.signal(s, stop)
-    tmp = Path(tempfile.mkdtemp(prefix="gentar-update-"))
+    # a short name: suites make sockets under it, and their paths are limited
+    tmp = Path(tempfile.mkdtemp(prefix="gu-"))
     try:
         try:
             signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
@@ -698,11 +718,7 @@ def main(argv=None):
         finally:
             deaf()                         # a signal just before this still
     finally:                               # ends here, with the cleanup
-        for _ in range(20):                # a stopped suite may still be writing
-            shutil.rmtree(tmp, ignore_errors=True)
-            if not tmp.exists():
-                break
-            time.sleep(0.1)
+        discard(tmp)
 
 
 if __name__ == "__main__":

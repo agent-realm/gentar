@@ -121,7 +121,7 @@ class UpdateTest(unittest.TestCase):
 
     def assertUntouched(self, before):
         self.assertEqual(self.state(), before)
-        self.assertEqual(list((self.tmp / "t").glob("gentar-*")), [], "scratch left behind")
+        self.assertEqual(list((self.tmp / "t").iterdir()), [], "scratch left behind")
 
     def on(self, branch, path):
         return subprocess.run(["git", "-C", str(self.repo), "show", f"{branch}:{path}"],
@@ -243,7 +243,8 @@ class UpdateTest(unittest.TestCase):
 
     def test_stopped_in_the_middle_there_is_no_branch_and_no_change(self):
         suite = self.repo / "gentar/scenarios/first.toml"
-        suite.write_text(SUITE.replace("steps = [", 'steps = ["sleep 60", '))
+        suite.write_text(SUITE.replace("steps = [", 'steps = ["mkdir -p ~/ro/x", "touch ~/ro/x/f", '
+                                                    '"chmod 555 ~/ro/x ~/ro", "sleep 60", '))
         self.save("a slow suite")
         before = self.state()
         p = subprocess.Popen([sys.executable, str(self.engine / "bin/update-subject"),
@@ -257,7 +258,15 @@ class UpdateTest(unittest.TestCase):
         p.communicate(timeout=30)
         self.assertEqual(p.returncode, 128 + signal.SIGTERM)
         self.assertEqual(self.state(), before)
-        self.assertEqual(list((self.tmp / "t").glob("gentar-*")), [])
+        self.assertEqual(list((self.tmp / "t").iterdir()), [])
+
+    def test_a_dry_run_removes_read_only_directories_too(self):
+        suite = self.repo / "gentar/scenarios/first.toml"
+        suite.write_text(SUITE.replace("steps = [", 'steps = ["mkdir -p ~/ro/x", "touch ~/ro/x/f", '
+                                                    '"chmod 555 ~/ro/x ~/ro", '))
+        r = self.check("v0.90.0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(list((self.tmp / "t").iterdir()), [])
 
     # -- the format number and its migrations
 
