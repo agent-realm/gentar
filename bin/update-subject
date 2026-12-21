@@ -321,19 +321,27 @@ def commit(repo, root, message, keep):
 VERDICT = re.compile(r"^(\S+)\.toml: (.*)$")
 
 
-def run_check(root, sha, tmp):
-    """gentar/run.sh --check in a scratch tree, against the given engine."""
+def run_check(root, sha, tmp, label):
+    """gentar/run.sh --check in a scratch tree, against the given engine. Each
+    suite is named as it finishes: a large repository takes minutes."""
     locks = tmp / "locks"
     locks.mkdir(exist_ok=True)
     env = {k: v for k, v in clean_env().items()
            if k not in ("GENTAR_DIR", "GENTAR_CLONE_SSH_KEY", "GENTAR_FORK_PR",
                         "GENTAR_LOCK_HOLDER_PID", "GITHUB_ACTIONS")}
-    env.update(GENTAR_REF=sha, GENTAR_REPO_URL=str(ENGINE), GENTAR_LOCK_DIR=str(locks))
+    env.update(GENTAR_REF=sha, GENTAR_REPO_URL=str(ENGINE), GENTAR_LOCK_DIR=str(locks),
+               PYTHONUNBUFFERED="1")
     # A group of its own, so that stopping the update stops the suites too.
     p = subprocess.Popen(["bash", "gentar/run.sh", "--check"], cwd=root, env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    out = ""
     try:
-        out = p.communicate()[0].decode(errors="replace")
+        for raw in p.stdout:
+            line = raw.decode(errors="replace")
+            out += line
+            if VERDICT.match(line.rstrip("\n")):
+                print(f"  {label}  {line.rstrip()[:100]}", flush=True)
+        p.wait()
     except BaseException:
         try:
             os.killpg(p.pid, signal.SIGKILL)
@@ -440,7 +448,9 @@ def update(args, tmp):
         clone(repo, head, old)
         print("checking before and after (gentar/run.sh --check, no bench): every suite "
               "dry-runs twice...", flush=True)
-        a, b = run_check(old, base_sha, tmp), run_check(new, target_sha, tmp)
+        a = run_check(old, base_sha, tmp, "before")
+        b = run_check(new, target_sha, tmp, "after ")
+        print("each suite, before -> after:")
         was, now = suites(old), suites(new)
         for name in sorted(set(was) | set(now)):
             counts = [str((s.get(name) or ("-",))[0]) for s in (was, now)]
