@@ -30,6 +30,7 @@ import ast
 import copy
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -289,10 +290,26 @@ def comments(name, text):
     return Counter()
 
 
+def exact(value):
+    """A parsed TOML value in a form that is equal only for the same document:
+    types count (1, 1.0 and true differ), the order of keys does not."""
+    if isinstance(value, dict):
+        return "table", sorted((k, exact(v)) for k, v in value.items())
+    if isinstance(value, list):
+        return "array", [exact(v) for v in value]
+    return type(value).__name__, repr(value)
+
+
 def flat(value, at=""):
-    """A parsed TOML document as {path: value}; array indexes stay in the path."""
+    """A parsed TOML document as {path: value}, for saying what changed. Array
+    indexes stay in the path; a key that is not a bare one is quoted, so that
+    "a.b" and a table a holding b do not read the same."""
     if isinstance(value, dict) and value:
-        return {k: v for key, x in value.items() for k, v in flat(x, f"{at}.{key}".lstrip(".")).items()}
+        out = {}
+        for key, x in value.items():
+            name = key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key)
+            out.update(flat(x, f"{at}.{name}" if at else name))
+        return out
     if isinstance(value, list) and value:
         return {k: v for i, x in enumerate(value) for k, v in flat(x, f"{at}[{i}]").items()}
     return {at: value}
@@ -304,7 +321,7 @@ def differences(old, new):
     a, b, out = flat(old), flat(new), Counter()
     for key in {**a, **b}:
         what = ("removed" if key not in b else "added" if key not in a
-                else "changed" if (type(a[key]), a[key]) != (type(b[key]), b[key]) else None)
+                else "changed" if exact(a[key]) != exact(b[key]) else None)
         if what:
             place = re.sub(r"\[\d+\]", "[]", key)
             out[f"{place} {what}"] += 1
@@ -358,10 +375,9 @@ def one_migration(root, n, mod, kit):
             continue
         was, now = tomllib.loads(old), tomllib.loads(new)
         want = expected(name, copy.deepcopy(was))
-        undeclared = differences(want, now)
-        if undeclared:
+        if exact(want) != exact(now):      # decided on the documents, not on the wording
             raise bad(f"changes what {name} says without declaring it: "
-                      + ", ".join(sorted(undeclared)))
+                      + (", ".join(sorted(differences(want, now))) or "its structure"))
         declared += differences(was, now)
     # A declared change is allowed, and never silent.
     said += [f"format {n} changes what your files say: {what} ({count} places)"
@@ -580,7 +596,9 @@ def update(args, tmp):
            if p not in target["files"] and p not in base["files"]]
     print("your own files: " + (", ".join(own) + " (migrated)" if own else "not touched"))
     commit(repo, new, f"gentar: update from {base_ref} to {target_ref}\n\n"
-                      f"gentar commit {target_sha}. Made by gentar's update command.", args.write)
+                      f"gentar commit {target_sha}. Made by gentar's update command."
+                      + ("\n\nRead before merging:\n" + "\n".join(f"- {x.strip()}" for x in said)
+                         if said else ""), args.write)
 
     if args.check:
         old = tmp / "old"

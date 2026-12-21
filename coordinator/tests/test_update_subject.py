@@ -335,8 +335,22 @@ class UpdateTest(unittest.TestCase):
                         "        c['contains'] = 'hell'\n    return doc\n")
         r = self.update("--write")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("changes what your files say: verify.commands[].contains changed (1 places)",
-                      r.stdout)
+        line = "changes what your files say: verify.commands[].contains changed (1 places)"
+        self.assertIn(line, r.stdout)
+        # the reviewer of a pull request sees the commit, not this output
+        self.assertIn(line, git(self.repo, "log", "-1", "--format=%B", "gentar/update-v0.93.0"))
+
+    def test_a_dotted_key_is_not_a_table(self):
+        mod = self.module()
+        a, b = {"scenario": {"name": "x"}}, {"scenario.name": "x"}
+        self.assertNotEqual(mod.exact(a), mod.exact(b))
+        self.assertEqual(sorted(mod.differences(a, b)),
+                         ['"scenario.name" added', "scenario.name removed"])
+        self.assertNotEqual(mod.exact({"a": 1}), mod.exact({"a": True}))
+        self.assertEqual(mod.exact({"a": 1, "b": 2}), mod.exact({"b": 2, "a": 1}))
+        self.migration_refused('"scenario.name" added',
+                               "    if 'scenario.name' not in t:\n"
+                               "        s.write_text('\"scenario.name\" = \"x\"\\n' + t)\n")
 
     def test_a_suite_that_passed_and_is_now_unverified_is_worse(self):
         self.format_two("def migrate(root):\n    s = root / 'gentar/scenarios/first.toml'\n"

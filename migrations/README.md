@@ -31,6 +31,6 @@ would now be refused or read differently. A new optional key does not raise it.
    are never edited: they are what the migrations are tested on.
 3. An "Upgrade, for adopters" section in the release note.
 
-`bin/update-subject` runs the migrations. It refuses one that breaks a rule above, and prints
-every declared change for the adopter to read. `coordinator/tests/test_formats.py` holds
+`bin/update-subject` runs the migrations. It refuses one that breaks a rule above, and puts
+every declared change in its output and in the commit message, for the adopter to read. `coordinator/tests/test_formats.py` holds
 this directory to the rules above.
