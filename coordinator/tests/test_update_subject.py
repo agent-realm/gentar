@@ -386,7 +386,22 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("restored gentar/dryrun.py: it was missing here", r.stdout)
 
+    def test_a_red_suite_does_not_hide_a_new_failure(self):
+        worse = self.module().got_worse
+        def ran(verdict, rc=1):
+            return {"rc": rc, "problems": set(), "verdicts": {"s": verdict}}
+        self.assertEqual(worse(ran("3 FAILURES"), ran("9 FAILURES")), ["s: 3 FAILURES -> 9 FAILURES"])
+        self.assertTrue(worse(ran("3 FAILURES"), ran("FAILURE (does not parse: x)")))
+        self.assertEqual(worse(ran("3 FAILURES"), ran("3 FAILURES")), [])
+        self.assertEqual(worse(ran("3 FAILURES"), ran("UNVERIFIED (x)", 0)), [])
+
     def test_comments_are_found_where_toml_has_them(self):
+        mod = self.module()
+        self.assertEqual(mod.toml_comments(
+            "# one\na = \"x # no \\\" # no\"  # two\nb = '''\n# no\n'''\nc = '\\' # three\n"
+            "d = \"\"\"\\\"\"\" # no\n\"\"\" # four"), ["# one", "# two", "# three", "# four"])
+
+    def module(self):
         path = str(ROOT / "bin" / "update-subject")
         loader = importlib.machinery.SourceFileLoader("update_subject", path)
         mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("update_subject", loader))
@@ -395,9 +410,7 @@ class UpdateTest(unittest.TestCase):
             loader.exec_module(mod)
         finally:
             sys.dont_write_bytecode = was
-        self.assertEqual(mod.toml_comments(
-            "# one\na = \"x # no \\\" # no\"  # two\nb = '''\n# no\n'''\nc = '\\' # three\n"
-            "d = \"\"\"\\\"\"\" # no\n\"\"\" # four"), ["# one", "# two", "# three", "# four"])
+        return mod
 
     def check(self, ref):
         return subprocess.run(["/bin/bash", "gentar/run.sh", "--check"], cwd=self.repo,

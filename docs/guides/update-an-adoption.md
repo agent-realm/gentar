@@ -57,7 +57,7 @@ which side is behind.
 | It says | Do |
 |---|---|
 | a gentar file was changed in this repository | put the pinned copy back and move the change to `hooks.py` or `policy.toml`, or name the file in `[check] allow_drift` to keep yours |
-| the updated tree does not pass its checks | read the suites it names. One that passed and is now `UNVERIFIED` counts: it no longer proves anything here. `--write --no-check` gives you the branch to fix them on |
+| the updated tree does not pass its checks | read the suites it names. One that passed and is now `UNVERIFIED` counts: it no longer proves anything here. So does a red one with more failures than before; if your suites depend on timing, run it again first. `--write --no-check` gives you the branch to fix them on |
 | gentar is older than the one this repository has | pass `--back` if you mean it |
 | branch already exists | delete it, or pass `--branch <name>` |
 

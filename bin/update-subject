@@ -483,18 +483,24 @@ def run_check(root, sha, tmp, label):
 
 
 def proves(verdict):
-    """2: ran and passed. 1: did not run in full (UNVERIFIED, SKIPPED). 0: failed."""
-    if verdict is None or "FAILURE" in verdict:
-        return 0
+    """Higher proves more: 2 ran and passed, 1 did not run in full (UNVERIFIED,
+    SKIPPED), minus the number of failures, and lowest for a suite that does
+    not even start ("FAILURE (...)")."""
+    n = re.match(r"(\d+) FAILURES", verdict)
+    if n:
+        return -int(n.group(1))
+    if verdict.startswith("FAILURE"):
+        return -sys.maxsize
     return 2 if verdict.startswith("ALL PASS") else 1
 
 
 def got_worse(a, b):
     """What the update broke: [] when the new tree proves no less than the old.
     A suite that passed and is now UNVERIFIED is named too: the check exits 0
-    for it, but it no longer proves anything here."""
+    for it, but it no longer proves anything here. So is one that failed before
+    and now fails more: a red suite must not hide a new failure."""
     worse = [f"{n}: {a['verdicts'].get(n, 'not run')} -> {v}" for n, v in b["verdicts"].items()
-             if (proves(v) < proves(a["verdicts"][n]) if n in a["verdicts"] else not proves(v))]
+             if (proves(v) < proves(a["verdicts"][n]) if n in a["verdicts"] else proves(v) < 0)]
     worse += [f"{n}: not run any more" for n in a["verdicts"] if n not in b["verdicts"]]
     worse += sorted(b["problems"] - a["problems"])
     if not worse and b["rc"] not in (0, a["rc"]):
