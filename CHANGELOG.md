@@ -32,7 +32,8 @@ Adopters pin a release tag, not a branch.
 - **The scenario format has a number.** `migrations/FORMAT` is the engine's, `format` in
   `gentar/engine.toml` the adopter's, and 1 without that file. A run whose two numbers differ is
   refused, naming the side that is behind. A release that raises it ships the migration
-  `--update` runs, and frozen suites hold every release to the current number.
+  `--update` runs, and frozen suites hold every release to the current number. A migration may
+  not change what a file says unless it declares it, and every declared change is printed.
 - **`--check` says when a newer gentar release is out.** A notice; it never fails.
 
 Kit files changed: `run.sh`, `plan.py`.

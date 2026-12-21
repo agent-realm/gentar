@@ -6,6 +6,8 @@ Driven for real: a scratch gentar repository holding two releases of this
 checkout's kit, and a scratch adopter pinned to the older one.
 """
 
+import importlib.machinery
+import importlib.util
 import os
 import re
 import shutil
@@ -286,10 +288,116 @@ class UpdateTest(unittest.TestCase):
             "def migrate(root):\n    p = root / 'gentar/scenarios/first.toml'\n"
             "    p.write_text(p.read_text().replace('# why this suite exists\\n', ''))\n")
         self.publish("v0.94.0")
-        self.refused("lost an assertion or a comment", "--write")
+        self.refused("loses a comment of gentar/scenarios/first.toml", "--write")
         (self.engine / "migrations/to_2.py").unlink()
         self.publish("v0.95.0")
         self.refused("no migration to format 2", "--write")
+
+    def migration_refused(self, needle, body):
+        self.format_two("import re\ndef migrate(root):\n    s = root / 'gentar/scenarios/first.toml'\n"
+                        "    t = s.read_text()\n" + body)
+        self.refused(needle, "--write", "--no-check")
+
+    def test_a_migration_may_not_weaken_a_suite_unsaid(self):
+        self.migration_refused("verify.commands[].contains removed",
+                               "    s.write_text(re.sub('contains = .*', '', t))\n")
+
+    def test_a_migration_may_not_switch_a_suite_off_unsaid(self):
+        self.migration_refused("scenario.bench_only added",
+                               "    if 'bench_only' not in t:\n        s.write_text(t.replace("
+                               "'[scenario]', '[scenario]\\nbench_only = \"x\"'))\n")
+
+    def test_a_migration_may_not_touch_other_files(self):
+        (self.repo / "main.go").write_text("package main\n")
+        self.save("code")
+        self.migration_refused("touches main.go", "    (root / 'main.go').write_text('x')\n")
+
+    def test_a_migration_may_not_remove_a_file(self):
+        self.migration_refused("removes gentar/hooks.py",
+                               "    (root / 'gentar/hooks.py').unlink(missing_ok=True)\n")
+
+    def test_a_migration_may_not_lose_one_of_two_equal_comments(self):
+        (self.repo / "gentar/policy.toml").write_text(
+            "[phase1]\n# same\nfloor = []  # same\n")
+        self.save("comments")
+        self.migration_refused("loses a comment of gentar/policy.toml",
+                               "    p = root / 'gentar/policy.toml'\n"
+                               "    p.write_text(p.read_text().replace('  # same', ''))\n")
+
+    def test_a_migration_that_raises_is_a_refusal(self):
+        self.migration_refused("failed: KeyError: 'x'", "    {}['x']\n")
+
+    def test_a_declared_change_is_made_and_said(self):
+        self.format_two("def migrate(root):\n    s = root / 'gentar/scenarios/first.toml'\n"
+                        "    s.write_text(s.read_text().replace('\"hello\"', '\"hell\"'))\n"
+                        "def expected(name, doc):\n"
+                        "    for c in doc.get('verify', {}).get('commands', []):\n"
+                        "        c['contains'] = 'hell'\n    return doc\n")
+        r = self.update("--write")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("changes what your files say: verify.commands[].contains changed (1 places)",
+                      r.stdout)
+
+    def test_a_suite_that_passed_and_is_now_unverified_is_worse(self):
+        self.format_two("def migrate(root):\n    s = root / 'gentar/scenarios/first.toml'\n"
+                        "    t = s.read_text()\n    if 'bench_only' not in t:\n"
+                        "        s.write_text(t.replace('[scenario]', '[scenario]\\nbench_only = \"x\"'))\n"
+                        "def expected(name, doc):\n    if 'scenario' in doc:\n"
+                        "        doc['scenario']['bench_only'] = 'x'\n    return doc\n")
+        before = self.state()
+        r = self.update("--write")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("first: ALL PASS -> UNVERIFIED", r.stderr)
+        self.assertUntouched(before)
+
+    def test_the_migration_is_the_target_refs_own(self):
+        self.format_two()
+        (self.engine / "migrations/to_2.py").write_text("raise SystemError('the wrong one')\n")
+        self.publish("v0.94.0")                 # what is checked out now
+        r = self.update("--to", "v0.93.0", "--write", script=self.engine / "bin/update-subject")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(b"# format two", self.on("gentar/update-v0.93.0", "gentar/scenarios/first.toml"))
+
+    # -- the adopter's checkout and configuration
+
+    def test_going_back_needs_to_be_said(self):
+        git(self.repo, "merge", "-q", "--ff-only", self.written())
+        self.refused("older than v0.91.0", "v0.90.0", "--write")
+        r = self.update("v0.90.0", "--back", "--no-check")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_repository_that_signs_never_gets_an_unsigned_commit(self):
+        git(self.repo, "config", "commit.gpgsign", "true")
+        git(self.repo, "config", "gpg.program", "false")
+        self.refused("git commit failed", "--write", "--no-check")
+
+    def test_line_ending_settings_are_not_an_edit(self):
+        git(self.repo, "config", "core.autocrlf", "true")
+        shutil.rmtree(self.repo / "gentar")
+        git(self.repo, "checkout", "-q", "--", "gentar")
+        self.assertIn(b"\r\n", (self.repo / "gentar/plan.py").read_bytes())
+        r = self.update("--to", "v0.91.0", "--no-check", script=self.engine / "bin/update-subject")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_kit_file_deleted_here_is_restored_not_new(self):
+        (self.repo / "gentar/dryrun.py").unlink()
+        self.save("lost it")
+        r = self.update("--no-check")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("restored gentar/dryrun.py: it was missing here", r.stdout)
+
+    def test_comments_are_found_where_toml_has_them(self):
+        path = str(ROOT / "bin" / "update-subject")
+        loader = importlib.machinery.SourceFileLoader("update_subject", path)
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("update_subject", loader))
+        sys.dont_write_bytecode, was = True, sys.dont_write_bytecode
+        try:
+            loader.exec_module(mod)
+        finally:
+            sys.dont_write_bytecode = was
+        self.assertEqual(mod.toml_comments(
+            "# one\na = \"x # no \\\" # no\"  # two\nb = '''\n# no\n'''\nc = '\\' # three\n"
+            "d = \"\"\"\\\"\"\" # no\n\"\"\" # four"), ["# one", "# two", "# three", "# four"])
 
     def check(self, ref):
         return subprocess.run(["/bin/bash", "gentar/run.sh", "--check"], cwd=self.repo,

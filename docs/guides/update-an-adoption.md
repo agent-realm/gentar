@@ -44,8 +44,10 @@ pull request of its own.
 | `scenarios/`, `policy.toml`, `hooks.py` | untouched, unless the scenario format changed |
 | `gentar/README.md` and everything else | untouched |
 
-**When the scenario format changed**, the update migrates your files: comments
-stay, no assertion is lost, and what it cannot decide is listed for you. The
+**When the scenario format changed**, the update migrates your files. Comments
+stay. A migration that changes what a file says, an assertion included, must
+declare it, and the update prints every such change; an undeclared one is
+refused. What it cannot decide is listed for you. The
 number is `format` in `gentar/engine.toml`; a repository without that file is
 at format 1. A run with a gentar that reads another format is refused, and says
 which side is behind.
@@ -55,7 +57,8 @@ which side is behind.
 | It says | Do |
 |---|---|
 | a gentar file was changed in this repository | put the pinned copy back and move the change to `hooks.py` or `policy.toml`, or name the file in `[check] allow_drift` to keep yours |
-| the updated tree does not pass its checks | read the suites it names. `--write --no-check` gives you the branch to fix them on |
+| the updated tree does not pass its checks | read the suites it names. One that passed and is now `UNVERIFIED` counts: it no longer proves anything here. `--write --no-check` gives you the branch to fix them on |
+| gentar is older than the one this repository has | pass `--back` if you mean it |
 | branch already exists | delete it, or pass `--branch <name>` |
 
 Exit codes: `0` done or nothing to do, `1` the updated tree does not pass,
