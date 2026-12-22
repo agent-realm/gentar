@@ -81,7 +81,8 @@ def clean_env():
     friends), which would point every command below at another repository."""
     return {k: v for k, v in os.environ.items()
             if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX",
-                         "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES")}
+                         "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                         "GIT_COMMON_DIR")}
 
 
 def git(repo, *args, ok=False, text=True):
@@ -791,4 +792,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(line_buffering=True)     # in step with stderr, in a file too
     sys.exit(main())

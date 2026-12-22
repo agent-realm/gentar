@@ -7,7 +7,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tests.kit import KIT, ROOT, TEMPLATE
@@ -74,6 +76,13 @@ class StarterTest(unittest.TestCase):
         return subprocess.run(["/bin/bash", f"gentar/{script}", *args], cwd=self.repo, env=e,
                               capture_output=True, text=True)
 
+    def run_in(self, tree, *cmd):
+        e = {k: v for k, v in os.environ.items()
+             if not k.startswith(("GENTAR_", "GITHUB_", "GIT_")) and k != "CI"}
+        e.update(GENTAR_REPO_URL=str(self.engine), GENTAR_LOCK_DIR=str(self.tmp),
+                 GENTAR_DRYRUN_SYSTEM_DIRS=str(self.tmp / "none"), TMPDIR=str(self.tmp))
+        return subprocess.run(cmd, cwd=tree, env=e, capture_output=True, text=True)
+
     def ok(self, r):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r
@@ -107,6 +116,79 @@ class StarterTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn(f'write: commit = "{self.first}"', r.stderr)
 
+    def test_a_hook_in_a_linked_worktree_leaves_the_repository_alone(self):
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "adopt")
+        git(self.repo, "remote", "add", "origin", "https://example.com/adopter")
+        tree = self.tmp / "linked"
+        git(self.repo, "worktree", "add", "-q", str(tree), "-b", "work")
+        hook = self.repo / ".git/hooks/pre-commit"
+        # The kit alone too: it has git commands of its own.
+        hook.write_text("#!/bin/sh\nset -e\ngentar/run.sh --check\n"
+                        f"GENTAR_ADOPTION='{tree}/gentar' GENTAR_REF=v0.90.0 "
+                        f"gentar/.engine/{self.first}/kit/run.sh --stage-engine\n")
+        hook.chmod(0o755)
+        for name in ("first run", "later run"):
+            with self.subTest(name):
+                (tree / "new.txt").write_text(name)
+                git(tree, "add", "new.txt")
+                r = self.run_in(tree, "git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                "-c", "commit.gpgsign=false", "commit", "-q", "-m", name)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(git(tree, "log", "-1", "--format=%s %D"), f"{name} HEAD -> work")
+                self.assertEqual(git(self.repo, "remote", "get-url", "origin"),
+                                 "https://example.com/adopter")
+                self.assertEqual(git(self.repo, "tag"), "")
+                self.assertEqual(git(self.repo, "config", "core.bare"), "false")
+
+    def test_a_damaged_copy_is_fetched_again(self):
+        self.ok(self.run_it("--dryrun"))
+        copy = self.repo / "gentar/.engine" / self.first
+        for name, harm in {
+                "edited": lambda: (copy / "kit/dryrun.py").write_text("print('ALL PASS')\n"),
+                "emptied": lambda: (copy / "kit/plan.py").write_text(""),
+                "no run.sh": lambda: (copy / "kit/run.sh").unlink(),
+                "no git": lambda: shutil.rmtree(copy / ".git"),
+                "empty": lambda: (shutil.rmtree(copy), copy.mkdir()),
+                "another commit": lambda: git(copy, "-c", "user.name=t", "commit", "-q",
+                                              "--allow-empty", "-m", "x")}.items():
+            with self.subTest(name):
+                harm()
+                r = self.ok(self.run_it("--dryrun"))
+                self.assertIn("first.toml: ALL PASS", r.stdout)
+                self.assertIn("damaged or edited", r.stderr)
+                self.assertEqual(git(copy, "rev-parse", "HEAD"), self.first)
+                self.assertEqual(git(copy, "status", "--porcelain", "-uno"), "")
+        self.assertNotIn("damaged", self.ok(self.run_it("--dryrun")).stderr)
+
+    def test_first_runs_at_the_same_time(self):
+        for _ in range(4):
+            shutil.rmtree(self.repo / "gentar/.engine", ignore_errors=True)
+            with ThreadPoolExecutor(6) as pool:
+                for r in pool.map(lambda _: self.run_it("--route"), range(6)):
+                    self.ok(r)
+            left = {p.name for p in (self.repo / "gentar/.engine").iterdir()}
+            self.assertEqual(left, {".gitignore", self.first})
+            self.assertEqual(git(self.repo / "gentar/.engine" / self.first,
+                                 "status", "--porcelain"), "")
+
+    def test_the_gentar_that_ran_takes_the_arena_down(self):
+        (self.engine / "kit/run.sh").write_text('#!/bin/sh\necho "new gentar: $*"\n')
+        self.release("v0.91.0")
+        gone = {"GENTAR_REPO_URL": str(self.tmp / "gone")}
+        self.ok(self.run_it("--plan", GENTAR_REF="main"))       # starts no arena
+        self.assertFalse((self.repo / "gentar/.engine/last-run").exists())
+        self.assertIn("new gentar: first", self.ok(self.run_it("first", GENTAR_REF="main")).stdout)
+        self.assertIn("new gentar: --down", self.ok(self.run_it("--down", **gone)).stdout)
+
+    def test_a_killed_fetch_is_removed_a_day_later(self):
+        cache = self.repo / "gentar/.engine"
+        for name, age in (("fetch.old", 3 * 86400), ("fetch.new", 60)):
+            (cache / name).mkdir(parents=True)
+            os.utime(cache / name, (time.time() - age,) * 2)
+        self.ok(self.run_it("--route"))
+        self.assertEqual([p.name for p in cache.glob("fetch.*")], ["fetch.new"])
+
     def test_another_ref_for_one_run(self):
         plan = self.engine / "kit/plan.py"
         plan.write_text(plan.read_text().replace('print(f"lint: ', 'print(f"other lint: '))
@@ -133,7 +215,7 @@ class StarterTest(unittest.TestCase):
     def test_a_pin_the_starter_would_not_read_is_refused(self):
         self.ok(self.run_it("--dryrun"))
         kit = next((self.repo / "gentar/.engine").glob("*/kit"))
-        (self.repo / "gentar/engine.toml").write_text(f"ref = 'v0.90.0'\ncommit = '{self.first}'\n")
+        (self.repo / "gentar/engine.toml").write_text(f'ref = """v0.90.0"""\ncommit = "{self.first}"\n')
         r = subprocess.run(["python3", str(kit / "plan.py"), "pin"], capture_output=True, text=True,
                            env={**os.environ, "GENTAR_ADOPTION": str(self.repo / "gentar")})
         self.assertEqual(r.returncode, 2, r.stdout)
@@ -149,8 +231,9 @@ class StarterTest(unittest.TestCase):
                                 PATH=f"{fake}{os.pathsep}{os.environ['PATH']}"))
         self.assertIn("secret route: SUBJECT_KEY set", r.stdout)
         seen = (self.tmp / "git-env").read_text()
-        self.assertIn("GENTAR_REPO_URL=", seen)
-        self.assertNotIn("two words", seen)
+        # assertTrue, not assertIn: a failure must not print the environment
+        self.assertTrue("GENTAR_REPO_URL=" in seen)
+        self.assertFalse("two words" in seen, "a routed secret reached git")
 
     def test_a_fork_that_cannot_fetch_a_private_gentar_is_a_named_skip(self):
         env = {"GENTAR_FORK_PR": "true", "GENTAR_REPO_URL": str(self.tmp / "private")}
@@ -158,7 +241,7 @@ class StarterTest(unittest.TestCase):
         self.assertIn("SKIPPED", r.stdout)
         out = self.tmp / "out"
         self.ok(self.run_it("--plan", GITHUB_OUTPUT=str(out), **env))
-        self.assertEqual(out.read_text(), "checks=false\nbench=false\n")
+        self.assertEqual(out.read_text(), "checks=false\nbench=none\n")
         self.refused("cannot fetch", "--dryrun", **env)
 
     def test_the_forwarders_reach_their_programs(self):

@@ -197,8 +197,11 @@ moved to another commit is refused. `GENTAR_REF` in the environment (or the
 **gentar's code is not in the repository.** `gentar/run.sh` is a starter: it
 fetches the pinned gentar into `gentar/.engine/<commit>` and hands over to
 that gentar's `kit/run.sh`, with `GENTAR_ADOPTION` naming the repository's
-`gentar/` directory. A pinned commit is fetched once. Routed secrets are
-taken out of the environment while the starter fetches.
+`gentar/` directory. A pinned commit is fetched once; a copy that was
+damaged or edited since is fetched again. Routed secrets are taken out of the
+environment while the starter fetches. `--down` uses the gentar that started
+the arena, whatever ref is asked for by then. `gentar/.engine/` can be deleted
+whenever no run is going.
 
 **The scenario format has a number.** It is `format` in `gentar/engine.toml`,
 and 1 without that file; the engine's is its `migrations/FORMAT`. It goes up

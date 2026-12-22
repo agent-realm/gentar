@@ -44,6 +44,9 @@ Adopters pin a release tag, not a branch.
   `gentar/plan.py` are gone: use `gentar/run.sh --dryrun` and `--plan`. Scenarios are not changed.
   `gentar/run.sh --update`, or `bin/update-subject` from 0.12.0 and older, makes the move
   ([guide](docs/guides/update-an-adoption.md)).
+- **`gentar/run.sh` is safe in a git hook.** In a linked worktree's hook git names the repository
+  being committed to, and 0.12.0's `--check` and `--stage-engine` changed that repository's `origin`
+  to gentar's address and gave it gentar's tags. If yours ran there, look at `git remote -v`.
 - The workflow's plan job fetches gentar too, so a private gentar's deploy key is used there as
   well, and removed at the end of the job.
 

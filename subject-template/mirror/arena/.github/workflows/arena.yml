@@ -49,7 +49,7 @@ on:
         description: suites to run (empty = phase 2, the full regression)
         default: ''
       gentar_ref:
-        description: gentar ref to run the arena from (empty = the pin in run.sh)
+        description: gentar ref to run the arena from (empty = the pin in gentar/engine.toml)
         default: ''
       request:
         description: an id the dispatcher finds its run by (gentar/mirror.sh sets it)
@@ -253,7 +253,7 @@ jobs:
           BENCH: ${{ needs.plan.outputs.bench }}
           SUITES: ${{ needs.plan.outputs.suites }}
           # Engine ref: a dispatch input, else the repository variable
-          # GENTAR_REF, else run.sh's pin. The variable is how an adopter
+          # GENTAR_REF, else gentar/engine.toml's pin. The variable is how an adopter
           # proves an untagged engine (a branch, a release candidate) in CI
           # on PRs and tags without editing a kit file; delete it after.
           GENTAR_REF: ${{ github.event.inputs.gentar_ref || vars.GENTAR_REF }}

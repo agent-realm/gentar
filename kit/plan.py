@@ -300,7 +300,7 @@ def engine_pin():
         raise Refuse(f"engine.toml: unknown key(s): {', '.join(unknown)} (known: ref, commit, format)")
     for key in ("ref", "commit"):
         value = data.setdefault(key, "")
-        if value and not re.search(rf'(?m)^{key}\s*=\s*"{re.escape(str(value))}"\s*(#.*)?$', text):
+        if value and not re.search(rf'(?m)^{key}\s*=\s*["\']{re.escape(str(value))}["\']\s*(#.*)?$', text):
             raise Refuse(f'engine.toml: write {key} as {key} = "...", on a line of its own')
     fmt = data.setdefault("format", 1)
     if not isinstance(fmt, int) or isinstance(fmt, bool) or fmt < 1:

@@ -37,7 +37,7 @@ on:
         description: suites to run (empty = phase 2, the full regression)
         default: ''
       gentar_ref:
-        description: gentar ref to run the arena from (empty = the pin in run.sh)
+        description: gentar ref to run the arena from (empty = the pin in gentar/engine.toml)
         default: ''
 
 # GitHub keeps one running and one PENDING run per concurrency group and
@@ -380,8 +380,8 @@ jobs:
           GENTAR_ROUTE_8: ${{ needs.plan.outputs.route_8 && secrets[needs.plan.outputs.route_8] || '' }}
 
       - name: remove the clone key
-        # Nothing after the suites needs it (teardown uses the engine already
-        # staged), so it goes before any step that can be slow.
+        # Nothing after the suites needs it (teardown uses the gentar that
+        # started the arena, already here), so it goes before any step that can be slow.
         if: always()
         run: rm -f "$RUNNER_TEMP/gentar_clone_key"
 

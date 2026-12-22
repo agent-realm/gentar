@@ -247,10 +247,10 @@ class UpdateTest(unittest.TestCase):
         self.save("the kit's, by chance")
         self.assertEqual(self.update("--write", "--no-check").returncode, 0)
 
-    def test_a_ref_with_no_updater_says_what_to_run(self):
+    def test_a_ref_with_no_updater_says_how_to_go_back(self):
         (self.engine / "bin/update-subject").unlink()
         self.publish("v0.89.0")
-        self.refused("bin/update-subject --repo", "v0.89.0")
+        self.refused("revert the commit that moved this repository", "v0.89.0")
 
     # -- a target that does not pass
 

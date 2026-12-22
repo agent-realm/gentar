@@ -20,11 +20,15 @@ set -euo pipefail
 held=()
 for n in ${!GENTAR_ROUTE_*}; do held+=("$n=${!n}"); unset "$n"; done
 
+# Inside a git hook git names the repository being committed to (GIT_DIR and
+# others), and every git below would work on that one instead of gentar's.
+unset CDPATH $(git rev-parse --local-env-vars | grep -v '^GIT_CONFIG_')
+
 HERE=$(cd "$(dirname "$0")" && pwd)
 refuse() { echo "gentar: $*" >&2; exit 2; }
 
 pin() {                       # a key of engine.toml -> its value
-  sed -nE "s/^$1[[:space:]]*=[[:space:]]*\"([^\"]*)\"[[:space:]]*(#.*)?\$/\\1/p" "$HERE/engine.toml" | sed -n 1p
+  sed -nE "s/^$1[[:space:]]*=[[:space:]]*[\"']([^\"']*)[\"'][[:space:]]*(#.*)?\$/\\1/p" "$HERE/engine.toml" | sed -n 1p
 }
 [ -f "$HERE/engine.toml" ] || refuse "gentar/engine.toml is missing: it names the gentar to run"
 pinned=$(pin ref); commit=$(pin commit)
@@ -44,9 +48,29 @@ if [ -n "${GENTAR_CLONE_SSH_KEY:-}" ]; then
 fi
 
 cache=$HERE/.engine
-if [ -z "$commit" ] || [ ! -f "$cache/$commit/kit/run.sh" ]; then
+whole() {                     # gentar at commit $1 is here, and as it was fetched
+  [ -f "$cache/$1/kit/run.sh" ] \
+    && [ "$(git -C "$cache/$1" rev-parse -q --verify HEAD 2>/dev/null)" = "$1" ] \
+    && git -C "$cache/$1" diff --no-ext-diff --quiet HEAD 2>/dev/null
+}
+
+# The gentar that started an arena is the one that takes it down, whatever ref
+# is asked for by then. It is already here, so no network and no key either.
+ran=$cache/last-run
+if [ "${1:-}" = --down ] && [ -f "$ran" ]; then
+  last=$(sed -n 1p "$ran")
+  case "$last" in ''|*[!0-9a-f]*) ;; *) if whole "$last"; then ref=$last commit=$last; fi ;; esac
+fi
+
+if [ -z "$commit" ] || ! whole "$commit"; then
   mkdir -p "$cache"
   echo '*' > "$cache/.gitignore"         # never committed, whatever the repository ignores
+  find "$cache" -maxdepth 1 -name 'fetch.*' -mtime +0 -exec rm -rf {} +    # left by a killed run
+  # Before the fetch, never after it: by then another run may have replaced it.
+  if [ -n "$commit" ] && [ -e "$cache/$commit" ]; then
+    echo "gentar: $cache/$commit was damaged or edited: fetching it again" >&2
+    rm -rf "${cache:?}/$commit"
+  fi
   tmp=$(mktemp -d "$cache/fetch.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 130' INT
@@ -58,7 +82,7 @@ if [ -z "$commit" ] || [ ! -f "$cache/$commit/kit/run.sh" ]; then
     if [ "${GENTAR_FORK_PR:-false}" = true ]; then
       case "${1:-}" in --check|--plan)
         echo "::notice::gentar SKIPPED: it could not be fetched from a fork's pull request (no secrets reach forks); a maintainer's run checks it"
-        [ "$1" = --check ] || [ -z "${GITHUB_OUTPUT:-}" ] || printf 'checks=false\nbench=false\n' >> "$GITHUB_OUTPUT"
+        [ "$1" = --check ] || [ -z "${GITHUB_OUTPUT:-}" ] || printf 'checks=false\nbench=none\n' >> "$GITHUB_OUTPUT"
         exit 0 ;;
       esac
     fi
@@ -71,12 +95,18 @@ if [ -z "$commit" ] || [ ! -f "$cache/$commit/kit/run.sh" ]; then
   git -C "$tmp" checkout -q --detach "$commit"
   [ -f "$tmp/kit/run.sh" ] \
     || refuse "gentar $ref is older than this layout (gentar's code outside the repository) and cannot run here"
-  # A finished fetch gets its name in one step; one that lost a race is dropped.
-  [ -d "$cache/$commit" ] || mv "$tmp" "$cache/$commit"
+  # A finished fetch gets its name in one step. When another first run got there
+  # before it, mv puts this one inside the other: that copy is dropped.
+  if ! whole "$commit"; then
+    mv "$tmp" "$cache/$commit" 2>/dev/null || true
+    rm -rf "${cache:?}/$commit/${tmp##*/}"
+    whole "$commit" || refuse "$cache/$commit is not gentar as it was fetched: remove it and run again"
+  fi
   rm -rf "$tmp"
   trap - EXIT INT TERM
 fi
 
+case "${1:-}" in --sweep|[!-]*) echo "$commit" > "$ran" ;; esac    # an arena starts
 for kv in ${held[@]+"${held[@]}"}; do export "$kv"; done
 export GENTAR_ADOPTION=$HERE GENTAR_KIT_REF=$ref GENTAR_KIT_COMMIT=$commit
 exec "$cache/$commit/kit/run.sh" "$@"
