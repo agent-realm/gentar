@@ -1,0 +1,179 @@
+"""The starter (subject-template/gentar/run.sh): the only gentar program a
+repository holds. It fetches the pinned gentar and hands over to its kit/.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.kit import KIT, ROOT, TEMPLATE
+
+SUITE = """[scenario]
+subject = "scratch"
+agent = "shell"
+
+[oracle]
+steps = ["env > \\"$WORKSPACE_DIR/env.txt\\""]
+
+[[verify.commands]]
+command = "grep -c '^GENTAR_\\\\(KIT\\\\|ADOPTION\\\\)' \\"$WORKSPACE_DIR/env.txt\\" || echo none"
+contains = "none"
+"""
+
+
+def git(repo, *args):
+    return subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+         "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
+        capture_output=True, text=True, check=True).stdout.strip()
+
+
+@unittest.skipUnless(KIT.exists() and TEMPLATE.exists(),
+                     "needs a checkout (the kit is not in the image build context)")
+class StarterTest(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.engine = self.tmp / "engine"
+        junk = shutil.ignore_patterns("__pycache__", "tests")
+        for d in ("kit", "subject-template", "coordinator", "migrations"):
+            shutil.copytree(ROOT / d, self.engine / d, ignore=junk)
+        shutil.copy(ROOT / ".env.example", self.engine)
+        git(self.engine, "init", "-q", "-b", "main")
+        self.first = self.release("v0.90.0")
+        self.repo = self.tmp / "adopter"
+        shutil.copytree(TEMPLATE, self.repo / "gentar")
+        shutil.rmtree(self.repo / "gentar/scenarios")
+        (self.repo / "gentar/scenarios").mkdir()
+        (self.repo / "gentar/scenarios/first.toml").write_text(SUITE)
+        (self.repo / "gentar/policy.toml").write_text("[phase1]\nfloor = []\n")
+        git(self.repo, "init", "-q", "-b", "main")
+        self.pin("v0.90.0", self.first)
+
+    def release(self, tag):
+        git(self.engine, "add", "-A")
+        git(self.engine, "commit", "-q", "--allow-empty", "-m", tag)
+        git(self.engine, "tag", "-f", tag)
+        return git(self.engine, "rev-parse", "HEAD")
+
+    def pin(self, ref, commit):
+        (self.repo / "gentar/engine.toml").write_text(
+            f'ref = "{ref}"   # why\ncommit = "{commit}"\nformat = 2\n')
+
+    def run_it(self, *args, script="run.sh", **env):
+        e = {k: v for k, v in os.environ.items()
+             if not k.startswith(("GENTAR_", "GITHUB_", "GIT_")) and k != "CI"}
+        e.update(GENTAR_REPO_URL=str(self.engine), GENTAR_LOCK_DIR=str(self.tmp),
+                 GENTAR_DRYRUN_SYSTEM_DIRS=str(self.tmp / "none"), TMPDIR=str(self.tmp))
+        e.update(env)
+        return subprocess.run(["/bin/bash", f"gentar/{script}", *args], cwd=self.repo, env=e,
+                              capture_output=True, text=True)
+
+    def ok(self, r):
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r
+
+    def refused(self, needle, *args, **env):
+        r = self.run_it(*args, **env)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn(needle, r.stderr)
+        self.assertEqual(list((self.repo / "gentar/.engine").glob("fetch.*")), [])
+
+    def test_check_passes_and_leaves_nothing_for_git(self):
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "adopt")
+        (self.repo / "gentar/.gitignore").write_text("")   # whatever the repository ignores
+        r = self.ok(self.run_it("--check"))
+        self.assertIn("first.toml: ALL PASS", r.stdout)     # and the suite saw no GENTAR_KIT_*
+        self.assertNotIn(".engine", git(self.repo, "status", "--porcelain", "-uall"))
+
+    def test_a_pinned_commit_is_fetched_once(self):
+        self.ok(self.run_it("--dryrun"))
+        self.ok(self.run_it("--dryrun", GENTAR_REPO_URL=str(self.tmp / "gone")))
+
+    def test_a_moved_tag_is_refused(self):
+        (self.engine / "kit/plan.py").write_text("raise SystemExit('not what was pinned')\n")
+        moved = self.release("v0.90.0")
+        self.refused(f"v0.90.0 is now commit {moved}", "--dryrun")
+
+    def test_no_commit_is_a_problem_check_names_with_the_line_to_write(self):
+        self.pin("v0.90.0", "")
+        r = self.run_it("--check")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn(f'write: commit = "{self.first}"', r.stderr)
+
+    def test_another_ref_for_one_run(self):
+        plan = self.engine / "kit/plan.py"
+        plan.write_text(plan.read_text().replace('print(f"lint: ', 'print(f"other lint: '))
+        self.release("v0.91.0")
+        self.assertIn("other lint: clean", self.ok(self.run_it("--check", GENTAR_REF="main")).stdout)
+        self.assertNotIn("other lint", self.ok(self.run_it("--check")).stdout)
+
+    def test_a_new_adoption_pins_the_current_release(self):
+        text = (TEMPLATE / "engine.toml").read_text()
+        self.assertIn(f'\nref = "v{(ROOT / "VERSION").read_text().strip()}"\n', text)
+        self.assertIn(f"\nformat = {(ROOT / 'migrations/FORMAT').read_text().strip()}\n", text)
+
+    def test_refusals(self):
+        self.refused("cannot fetch v9.9.9", "--dryrun", GENTAR_REF="v9.9.9")
+        self.refused("bad ref", "--dryrun", GENTAR_REF="--upload-pack=x")
+        shutil.rmtree(self.engine / "kit")
+        self.release("v0.89.0")
+        self.refused("older than this layout", "--dryrun", GENTAR_REF="v0.89.0")
+        self.pin("", "")
+        self.refused("names no ref", "--dryrun")
+        (self.repo / "gentar/engine.toml").unlink()
+        self.refused("engine.toml is missing", "--dryrun")
+
+    def test_a_pin_the_starter_would_not_read_is_refused(self):
+        self.ok(self.run_it("--dryrun"))
+        kit = next((self.repo / "gentar/.engine").glob("*/kit"))
+        (self.repo / "gentar/engine.toml").write_text(f"ref = 'v0.90.0'\ncommit = '{self.first}'\n")
+        r = subprocess.run(["python3", str(kit / "plan.py"), "pin"], capture_output=True, text=True,
+                           env={**os.environ, "GENTAR_ADOPTION": str(self.repo / "gentar")})
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('write ref as ref = "..."', r.stderr)
+
+    def test_routed_secrets_reach_the_kit_and_not_git(self):
+        (self.repo / "gentar/policy.toml").write_text('[secrets]\nroute = ["SUBJECT_KEY"]\n')
+        real, fake = shutil.which("git"), self.tmp / "bin"
+        fake.mkdir()
+        (fake / "git").write_text(f'#!/bin/sh\nenv >> "{self.tmp}/git-env"\nexec "{real}" "$@"\n')
+        (fake / "git").chmod(0o755)
+        r = self.ok(self.run_it("--route", GENTAR_ROUTE_1="two words $x",
+                                PATH=f"{fake}{os.pathsep}{os.environ['PATH']}"))
+        self.assertIn("secret route: SUBJECT_KEY set", r.stdout)
+        seen = (self.tmp / "git-env").read_text()
+        self.assertIn("GENTAR_REPO_URL=", seen)
+        self.assertNotIn("two words", seen)
+
+    def test_a_fork_that_cannot_fetch_a_private_gentar_is_a_named_skip(self):
+        env = {"GENTAR_FORK_PR": "true", "GENTAR_REPO_URL": str(self.tmp / "private")}
+        r = self.ok(self.run_it("--check", **env))
+        self.assertIn("SKIPPED", r.stdout)
+        out = self.tmp / "out"
+        self.ok(self.run_it("--plan", GITHUB_OUTPUT=str(out), **env))
+        self.assertEqual(out.read_text(), "checks=false\nbench=false\n")
+        self.refused("cannot fetch", "--dryrun", **env)
+
+    def test_the_forwarders_reach_their_programs(self):
+        r = self.run_it("nope", script="release-gate.sh")
+        self.assertEqual((r.returncode, "usage: gentar/release-gate.sh" in r.stderr), (2, True))
+        r = self.run_it("status", script="mirror.sh")
+        self.assertEqual((r.returncode, "usage: gentar/mirror.sh" in r.stderr), (2, True))
+
+    def test_the_workflows_call_nothing_a_repository_does_not_hold(self):
+        held = {p.name for p in TEMPLATE.iterdir()} | {"phase1-setup.sh", "reports", "scenarios"}
+        for wf in (ROOT / "subject-template").rglob("gentar-arena.yml"):
+            used = set(re.findall(r"^\s*[^#\n]*?gentar/([a-z0-9-]+\.(?:py|sh))", wf.read_text(), re.M))
+            with self.subTest(wf=str(wf.relative_to(ROOT))):
+                self.assertEqual(used - held, set())
+
+
+if __name__ == "__main__":
+    unittest.main()

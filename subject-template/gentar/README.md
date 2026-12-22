@@ -14,7 +14,7 @@ can hand to an agent to fix what failed.
 | trigger | `.github/workflows/gentar-arena.yml` (the central arena's dispatch job is retired, 2026-10-12) | the kit's, unedited |
 | run policy | `policy.toml` — which suites run when (see "Run policy") | see file |
 | dry-run hooks | `hooks.py` — `prepare()`, `HIDE_FROM_PATH`, `SKIP_STEP_SUBSTR` | see file |
-| engine pin | the `GENTAR_REF` default in the kit's `run.sh` — a release tag, re-fetched every run; moved by `gentar/run.sh --update` | see `run.sh` |
+| engine pin | `engine.toml` — a release tag and its commit; moved by `gentar/run.sh --update` | see file |
 
 ## Quickstart (local)
 
@@ -25,7 +25,7 @@ in local bench mode: `GENTAR_BENCH_HOST=local`, no user and no key.
 
 ```bash
 gentar/run.sh --stage-engine   # clone the pinned engine; no Docker, no bench
-gentar/dryrun.py               # replay every suite locally (~1s)
+gentar/run.sh --dryrun               # replay every suite locally (~1s)
 gentar/run.sh first-suite      # the real thing
 ls gentar/reports/             # report-<run_id>.md per run
 ```
@@ -176,9 +176,8 @@ together.
   the arena.
 - **The engine changed** — nothing happens until someone bumps the pin:
   `gentar/run.sh --update` shows what a newer engine changes, and
-  `--update --write` puts it in one commit on a new branch (the pin is the
-  `GENTAR_REF` default in `run.sh`, and `--check` fails on an edited kit
-  file). `--check` says when a newer release is out. That is a deliberate
+  `--update --write` puts it in one commit on a new branch (the pin is
+  `engine.toml`). `--check` says when a newer release is out. That is a deliberate
   change: update, run every suite, merge it on its own.
 - **The repo grew behaviour nothing asserts** — the case with no
   failure. Existing suites still pass, the board stays green, and
@@ -207,7 +206,7 @@ checkout has no history to diff: use `fetch-depth: 0`.
 ## Run policy — which suites run when
 
 Decided once, in `gentar/policy.toml`, and carried out by the workflow
-without further thought. `gentar/plan.py` is its only reader; the
+without further thought. gentar's `plan.py` is its only reader; the
 workflow's first job asks it what this event should run.
 
 | Event | Runs |
@@ -316,12 +315,12 @@ Exit `2` is a refusal before any bench existed — a missing credential,
 an unknown scenario name, a budget cap below the suite's declared spend.
 A refusal is a usage error in the invocation, never a red test.
 
-The engine is pinned by `GENTAR_REF`, re-fetched and re-checked-out on
+The engine is pinned by `engine.toml`, re-fetched and re-checked-out on
 every run, **and the coordinator image is rebuilt from it**. That last
 part is not optional: the compose service is `build: ./coordinator`, so
 without a build step `docker compose run` reuses a cached image, and on a
 long-lived runner that image drifts months behind the source while
-`GENTAR_REF` looks perfectly honoured. A fresh checkout is not a fresh
+the pin looks perfectly honoured. A fresh checkout is not a fresh
 engine.
 
 ## Suites
@@ -333,8 +332,8 @@ engine.
 ## Before you push a suite
 
 ```bash
-gentar/dryrun.py                                   # every suite
-gentar/dryrun.py gentar/scenarios/first-suite.toml
+gentar/run.sh --dryrun                                   # every suite
+gentar/run.sh --dryrun gentar/scenarios/first-suite.toml
 ```
 
 Needs **python 3.11+, or 3.9/3.10 with `tomli`** (`pip install tomli`) —
@@ -445,7 +444,7 @@ Secrets/vars the workflow reads:
   not a host to hide, and then neither the user nor the key is needed
 - `secrets.GENTAR_CLONE_KEY` — read-only deploy key, only if the ENGINE repo is private
 - `vars.GENTAR_REPO_URL` — only to clone the engine from a fork or mirror
-- `vars.GENTAR_REF` — only to run an engine ref other than `run.sh`'s pin (a branch or release candidate being proven); delete it afterwards
+- `vars.GENTAR_REF` — only to run an engine ref other than `engine.toml`'s pin (a branch or release candidate being proven); delete it afterwards
 - `secrets.ANTHROPIC_API_KEY` or `secrets.ANTHROPIC_AUTH_TOKEN` + `vars.ANTHROPIC_BASE_URL` — agent suites
 - `vars.ANTHROPIC_DEFAULT_{SONNET,OPUS,HAIKU,FABLE}_MODEL` — all four, for a routed endpoint
 - `vars.GENTAR_BUDGET_CAP` — ceiling the budget guard enforces (default 50000)
@@ -553,11 +552,11 @@ gentar/
   scenarios/*.toml   # suites (this repo's own)
   policy.toml        # run policy — which suites run when (this repo's own)
   hooks.py           # dry-run hooks: prepare(), HIDE_FROM_PATH (this repo's own)
-  run.sh             # kit — stage, run, report; --check, --plan, --route, --down
+  engine.toml        # which gentar this repo runs; moved by run.sh --update
+  run.sh             # kit — the starter: --check, --dryrun, --plan, --route, --down, --update
   mirror.sh          # kit — phase 2 in the arena mirror (public repos)
-  dryrun.py          # kit — local, bench-less step/assertion replay
-  plan.py            # kit — the run policy's only reader
   release-gate.sh    # kit — may this commit be released?
   reports/           # run reports land here (gitignored)
-  .arena/            # gentar checkout (gitignored, auto-cloned)
+  .arena/            # gentar checkout the arena runs from (gitignored, auto-cloned)
+  .engine/           # gentar's programs, one directory per commit (keeps itself out of git)
 ```

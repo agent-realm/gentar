@@ -28,7 +28,7 @@ as repository **secrets**, locally lent for one run — and run:
 with-secret ANTHROPIC_API_KEY=<your key reference> -- gentar/run.sh example-agent
 ```
 
-`gentar/dryrun.py` **skips** this suite by name: it needs a real agent.
+`gentar/run.sh --dryrun` **skips** this suite by name: it needs a real agent.
 
 **Pass:** exit `0` and `greeting.txt` holds the line. Without any group:
 exit `2`, "credential guard", and no bench was created.

@@ -105,7 +105,7 @@ bench gets. The stager decides:
   (it has a `.git` of its own), stages the files git would ship: tracked
   files plus the untracked ones git does not ignore (`git ls-files
   --cached --others --exclude-standard`), and never `.git`,
-  `gentar/.arena` or `gentar/reports`. A gitignored `.env`, `.npmrc`,
+  `gentar/.arena`, `gentar/.engine` or `gentar/reports`. A gitignored `.env`, `.npmrc`,
   `.netrc` or build output stays on your machine. A submodule or nested
   repository is listed by its own git, without its `.git`. If git cannot
   list a checkout that has a `.git`, staging refuses rather than copy
@@ -190,10 +190,15 @@ The engine row is why the kit pins a release TAG and not a branch.
 Tracking the engine's `main` means a subject's suites can change
 behaviour on a day nobody touched the subject; that has happened (a kit
 advertising a scenario feature the engine tip did not parse yet). The
-pin is the `GENTAR_REF` default in the kit's `run.sh`, a kit file that
-`--check` holds byte-identical to the pinned engine's copy, so a bump
-replaces the kit's files, never edits them. `GENTAR_REF` in the environment
-(or the `GENTAR_REF` repository variable in CI) overrides it for a run.
+pin is `gentar/engine.toml`: the tag, and the commit it is. A tag that was
+moved to another commit is refused. `GENTAR_REF` in the environment (or the
+`GENTAR_REF` repository variable in CI) overrides the pin for a run.
+
+**gentar's code is not in the repository.** `gentar/run.sh` is a starter: it
+fetches the pinned gentar into `gentar/.engine/<commit>` and hands over to
+that gentar's `kit/run.sh`, with `GENTAR_ADOPTION` naming the repository's
+`gentar/` directory. A pinned commit is fetched once. Routed secrets are
+taken out of the environment while the starter fetches.
 
 **The scenario format has a number.** It is `format` in `gentar/engine.toml`,
 and 1 without that file; the engine's is its `migrations/FORMAT`. It goes up
@@ -240,8 +245,8 @@ conditions, reports on disk), by hand:
    the coordinator: `clickhouse` and `otelcol` come up via `depends_on`
    as ordinary `up` containers, and `clickhouse` owns a named volume, so
    every project strands two containers and a volume per run. Tear the
-   project down after it — CI in an `if: always()` step — or copy
-   `subject-template/gentar/run.sh`, which starts every service as a
+   project down after it — CI in an `if: always()` step — or do as
+   [`kit/run.sh`](../kit/run.sh) does, which starts every service as a
    one-off `compose run -d --rm` (daemon-level `AutoRemove`, so a
    `SIGKILL`ed run still cleans up) and traps teardown on top.
 3. Every run writes `out/report-<run_id>.md` — steps with output

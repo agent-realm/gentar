@@ -62,7 +62,10 @@ ENGINE = Path(__file__).resolve().parent.parent
 UPSTREAM = "https://github.com/agent-realm/gentar"
 RELEASE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 PIN = re.compile(rb"^REF=\$\{GENTAR_REF:-([A-Za-z0-9._/-]+)\}", re.M)
-KIT_PLAN = "subject-template/gentar/plan.py"
+# Where the kit lists its files: gentar's own kit/ since format 2, before that
+# the copy adopters took.
+KIT_PLAN = ("kit/plan.py", "subject-template/gentar/plan.py")
+PIN_FILE = "gentar/engine.toml"
 MIRROR_KIT = "subject-template/mirror/arena"
 
 
@@ -145,7 +148,7 @@ def resolve(ref):
 
 def kit_of(sha, ref):
     """What the kit was at a commit, read from that commit's own plan.py."""
-    src = blob(ENGINE, sha, KIT_PLAN)
+    src = blob(ENGINE, sha, KIT_PLAN[0]) or blob(ENGINE, sha, KIT_PLAN[1])
     found = {}
     for node in ast.parse(src[1]).body if src else ():
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
@@ -187,12 +190,14 @@ def adopter(repo, head):
     if not run:
         raise Refuse(f"{repo} has no committed gentar/run.sh: it is not adapted "
                      "(AGENTS.md, 'Adapting gentar into a repo')")
-    pin = PIN.search(run[1])
+    pin = PIN.search(run[1])               # up to format 1; since then engine.toml
     policy = toml_at(repo, head, "gentar/policy.toml")
-    fmt = toml_at(repo, head, "gentar/engine.toml").get("format", 1)
+    own = toml_at(repo, head, PIN_FILE)
+    fmt = own.get("format", 1)
     if not isinstance(fmt, int) or isinstance(fmt, bool) or fmt < 1:
         raise Refuse(f"gentar/engine.toml: format must be a whole number, not {fmt!r}")
-    return {"pin": pin.group(1).decode() if pin else None, "format": fmt,
+    return {"pin": own.get("ref") or (pin.group(1).decode() if pin else None),
+            "commit": own.get("commit"), "format": fmt,
             "mirror": (policy.get("arena") or {}).get("bench") == "mirror",
             "allowed": set((policy.get("check") or {}).get("allow_drift") or [])}
 
@@ -200,10 +205,12 @@ def adopter(repo, head):
 def edited_files(repo, head, base_sha, files, allowed):
     """(refused, kept): kit files that are not the pinned release's copy."""
     # git decides what is changed on disk, so line-ending settings do not count
-    names = list(files)
+    names = [*files, PIN_FILE]
     dirty = set((git(repo, "diff", "--name-only", head, "--", *names) or "").splitlines())
     dirty |= set((git(repo, "ls-files", "--others", "--", *names) or "").splitlines())
     refused, kept = [], []
+    if PIN_FILE in dirty:
+        refused.append(f"{PIN_FILE}: has uncommitted changes")
     for mine, theirs in files.items():
         if mine in dirty:
             refused.append(f"{mine}{UNCOMMITTED}")
@@ -248,13 +255,15 @@ def apply_kit(root, base_sha, base, target_sha, target, kept):
         if not present and mine in target["optional"] and mine in base["files"]:
             continue                 # an optional file this repository left out
         if not present:
-            said.append(f"restored {mine}: it was missing here" if mine in base["files"]
-                        else f"added {mine}: new in the kit")
+            said.append(f"added {mine}")
         put(root, mine, *new)
-    for mine in set(base["files"]) - set(target["files"]) - set(kept):
+    for mine in sorted(set(kept) - set(target["files"])):
+        said.append(f"kept {mine}: your edited copy, but gentar does not run it any more. Move what "
+                    "you changed to hooks.py, then remove it and its allow_drift entry")
+    for mine in sorted(set(base["files"]) - set(target["files"]) - set(kept)):
         if (root / mine).exists():
             (root / mine).unlink()
-            said.append(f"removed {mine}: no longer part of the kit")
+            said.append(f"removed {mine}: gentar runs its own copy now")
     return said
 
 
@@ -405,6 +414,20 @@ def set_format(root, number):
                      "# command changes it, together with the files.\n" + line + "\n")
 
 
+def write_pin(root, ref, sha, number, template):
+    """gentar/engine.toml: which gentar, which commit, which format. A ref that
+    is not a release may move, so it is pinned by its commit id."""
+    p = root / PIN_FILE
+    text = p.read_text() if p.exists() and re.search(r"(?m)^ref\s*=", p.read_text()) \
+        else template.decode()
+    for key, value in (("ref", f'"{ref if release(ref) else sha}"'), ("commit", f'"{sha}"'),
+                       ("format", number)):
+        text, n = re.subn(rf"(?m)^{key}\s*=\s*(\"[^\"]*\"|\d+)", f"{key} = {value}", text, count=1)
+        if not n:
+            text = f"{key} = {value}\n{text}"
+    p.write_text(text)
+
+
 def migrate(root, have, want, sha, kit, tmp):
     """Run to_<n>.py for every format after the adopter's."""
     said = []
@@ -476,8 +499,13 @@ def run_check(root, sha, tmp, label):
     homes.mkdir(exist_ok=True)         # scratch homes, so that they go with tmp
     env = {k: v for k, v in clean_env().items()
            if k not in ("GENTAR_DIR", "GENTAR_CLONE_SSH_KEY", "GENTAR_FORK_PR",
-                        "GENTAR_LOCK_HOLDER_PID", "GITHUB_ACTIONS")}
-    env.update(GENTAR_REF=sha, GENTAR_REPO_URL=str(ENGINE), GENTAR_LOCK_DIR=str(locks),
+                        "GENTAR_LOCK_HOLDER_PID", "GITHUB_ACTIONS",
+                        # these name the repository that asked, not the scratch tree
+                        "GENTAR_ADOPTION", "GENTAR_KIT_REF", "GENTAR_KIT_COMMIT")}
+    env.pop("GENTAR_REF", None)
+    if not toml_at(root, "HEAD", PIN_FILE).get("ref"):
+        env["GENTAR_REF"] = sha        # else the tree's own pin is part of the check
+    env.update(GENTAR_REPO_URL=str(ENGINE), GENTAR_LOCK_DIR=str(locks),
                TMPDIR=str(homes), PYTHONUNBUFFERED="1")
     # A group of its own, so that stopping the update stops the suites too.
     p = subprocess.Popen(["bash", "gentar/run.sh", "--check"], cwd=root, env=env,
@@ -573,9 +601,11 @@ def update(args, tmp):
     me = adopter(repo, head)
     base_ref = args.base or me["pin"]
     if not base_ref:
-        raise Refuse("gentar/run.sh names no pinned ref; say which one it came from: --from <ref>")
+        raise Refuse("this repository names no pinned gentar; say which one it came from: --from <ref>")
     target_ref = args.to or newest_release()
-    base_sha, target_sha = resolve(base_ref), resolve(target_ref)
+    known = me["commit"] and not args.base and git(ENGINE, "rev-parse", "-q", "--verify",
+                                                  me["commit"] + "^{commit}", ok=True)
+    base_sha, target_sha = known or resolve(base_ref), resolve(target_ref)
     want = format_of(target_sha)
     if want < me["format"]:
         raise Refuse(f"these scenarios are format {me['format']}; gentar {target_ref} reads "
@@ -633,6 +663,9 @@ def update(args, tmp):
     if want != me["format"]:
         said += migrate(new, me["format"], want, target_sha,
                         set(base["files"]) | set(target["files"]) | {"gentar/engine.toml"}, tmp)
+    template = blob(ENGINE, target_sha, "subject-template/" + PIN_FILE)
+    if template:
+        write_pin(new, target_ref, target_sha, want, template[1])
     git(new, "add", "-A", "-f", ".")          # a fresh clone holds nothing else
     stat = git(new, "diff", "--cached", "--stat=100")
     for line in said:
@@ -642,7 +675,7 @@ def update(args, tmp):
         return 0
     print(stat)
     own = [p for p in git(new, "diff", "--cached", "--name-only").splitlines()
-           if p not in target["files"] and p not in base["files"]]
+           if p not in target["files"] and p not in base["files"] and p != PIN_FILE]
     print("your own files: " + (", ".join(own) + " (migrated)" if own else "not touched"))
     commit(repo, new, f"gentar: update from {base_ref} to {target_ref}\n\n"
                       f"gentar commit {target_sha}. Made by gentar's update command."
@@ -656,6 +689,10 @@ def update(args, tmp):
               "dry-runs twice...", flush=True)
         a = run_check(old, base_sha, tmp, "before")
         b = run_check(new, target_sha, tmp, "after ")
+        if not a["verdicts"]:
+            print("the check ran no suite before the update; it said:")
+            for line in a["out"].splitlines()[-5:]:
+                print(f"  {line}")
         print("each suite, before -> after:")
         was, now = suites(old), suites(new)
         for name in sorted(set(was) | set(now)):
@@ -699,7 +736,7 @@ def update(args, tmp):
         print("your arena mirror repository holds gentar files of its own: "
               + ("copy these there by hand: " + ", ".join(moved.split()) if moved
                  else "none changed"))
-    if release(target_ref) is None:
+    if release(target_ref) is None and not template:
         print(f"{target_ref} is not a release, and its run.sh still pins the last one: run it "
               f"with GENTAR_REF={target_sha}")
     if not args.write:
@@ -715,7 +752,7 @@ def main(argv=None):
     ap.add_argument("--repo", default=".", help="the adopter's checkout (default: here)")
     ap.add_argument("--to", help="tag, branch or commit of gentar (default: the newest release)")
     ap.add_argument("--from", dest="base", help="the ref the current kit files came from "
-                                                "(default: the pin in gentar/run.sh)")
+                                                "(default: the pin here)")
     ap.add_argument("--write", action="store_true", help="commit the result on a new branch")
     ap.add_argument("--branch", help="that branch's name (default: gentar/update-<ref>)")
     ap.add_argument("--back", action="store_true", help="allow a ref older than the current one")

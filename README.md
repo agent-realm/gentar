@@ -62,9 +62,9 @@ HTML page of the runs.
 
 Test your own repo: gentar is not installed into a repo — the repo becomes a
 *subject* and the engine stays external and pinned. Three moves: **copy the
-kit, own your scenarios, pin the engine version.** The kit is a `gentar/`
-directory with a commented scenario, a runner, a bench-less dry-run replay,
-and a workflow. Subjects mount, never bake: your checkout is staged into
+starter, own your scenarios, pin the engine version.** The starter is a
+`gentar/` directory with a commented scenario, a pin, a script that fetches
+the pinned gentar, and a workflow. Subjects mount, never bake: your checkout is staged into
 each run at run time, never into an image.
 
 ```bash

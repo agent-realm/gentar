@@ -26,8 +26,10 @@ from pathlib import Path
 
 from gentar.toml_scenario import TomlScenario
 
+from tests.kit import copy_kit, TEMPLATE
+
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "subject-template" / "gentar"
+KIT = ROOT / "kit"
 PLAN = KIT / "plan.py"
 
 
@@ -141,7 +143,7 @@ class ScenariosReaderTest(unittest.TestCase):
 
     def test_utf8_whatever_the_locale(self):                                 # agy D1
         repo = self.d / "repo"
-        shutil.copytree(KIT, repo / "gentar")
+        copy_kit(repo / "gentar")
         sc = repo / "gentar" / "scenarios"
         shutil.rmtree(sc)
         sc.mkdir()
@@ -159,7 +161,7 @@ class ScenariosReaderTest(unittest.TestCase):
 
     def test_the_command_prints_one_tab_separated_line_per_suite(self):
         repo = self.d / "repo"
-        shutil.copytree(KIT, repo / "gentar")
+        copy_kit(repo / "gentar")
         sc = repo / "gentar" / "scenarios"
         shutil.rmtree(sc)
         sc.mkdir()
@@ -193,7 +195,7 @@ class MatchesTheEngineTest(unittest.TestCase):
         return checked
 
     def test_every_scenario_in_the_repo(self):
-        dirs = [ROOT / "coordinator" / "scenarios", KIT / "scenarios"]
+        dirs = [ROOT / "coordinator" / "scenarios", TEMPLATE / "scenarios"]
         dirs += sorted(p for p in (ROOT / "examples").glob("*/gentar/scenarios") if p.is_dir())
         n = sum(self.same(d) for d in dirs if d.is_dir())
         self.assertGreater(n, 20)
@@ -230,7 +232,7 @@ class RunShReadsWithTheParserTest(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         repo = tmp / "repo"
-        shutil.copytree(KIT, repo / "gentar")
+        copy_kit(repo / "gentar")
         sc = repo / "gentar" / "scenarios"
         shutil.rmtree(sc)
         sc.mkdir()

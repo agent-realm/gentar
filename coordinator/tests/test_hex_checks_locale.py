@@ -16,8 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKED = [
-    ROOT / "subject-template" / "gentar" / "mirror.sh",
-    ROOT / "subject-template" / "gentar" / "release-gate.sh",
+    ROOT / "kit" / "mirror.sh",
+    ROOT / "kit" / "release-gate.sh",
     ROOT / "subject-template" / "mirror" / "arena" / "verify-ref.sh",
     ROOT / "bin" / "bench-reap",
 ]

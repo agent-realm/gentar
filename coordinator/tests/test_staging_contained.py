@@ -26,9 +26,10 @@ from unittest import mock
 from gentar import coordinator as coord
 from gentar import oracle
 from gentar.config import Config
+from tests.kit import copy_kit
 
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "subject-template" / "gentar"
+KIT = ROOT / "kit"
 PLAN = KIT / "plan.py"
 SECRET = "s3cr3t-staging-0123456789"
 
@@ -311,7 +312,7 @@ class StageTreeTest(unittest.TestCase):
     def test_run_sh_stages_through_it(self):
         # (test_stage_git checks it runs before stage-git)
         run = (KIT / "run.sh").read_text()
-        self.assertIn('python3 "$HERE/plan.py" stage-tree "$REPO" "subjects/$SUBJECT"\n', run)
+        self.assertIn('python3 "$KIT/plan.py" stage-tree "$REPO" "subjects/$SUBJECT"\n', run)
         self.assertNotIn("-cf - .) | tar -xf -", run)       # the whole-tree copy is gone
 
 
@@ -346,19 +347,18 @@ class DryrunStagesTheSameTest(unittest.TestCase):
         self.assertNotIn(SECRET, r.stdout + r.stderr)
 
 
-@unittest.skipUnless((Path(__file__).resolve().parents[2] / "subject-template" / "gentar" / "run.sh").exists(),
+@unittest.skipUnless((Path(__file__).resolve().parents[2] / "kit" / "run.sh").exists(),
                      "the kit is not in the image build context")
 class KitNameCheckTest(unittest.TestCase):
     """The kit refuses what the engine refuses, before staging anything."""
 
     def test_a_leading_dot_or_dash_is_refused_by_the_kit(self):
         import shutil, subprocess
-        kit = Path(__file__).resolve().parents[2] / "subject-template" / "gentar"
         for name in (".hidden", "..", "-x"):
             with self.subTest(name=name):
                 tmp = Path(tempfile.mkdtemp())
                 self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-                shutil.copytree(kit, tmp / "repo" / "gentar")
+                copy_kit(tmp / "repo" / "gentar")
                 sc = tmp / "repo" / "gentar" / "scenarios"
                 shutil.rmtree(sc)
                 sc.mkdir()

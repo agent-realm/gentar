@@ -14,7 +14,7 @@ from pathlib import Path
 
 from tests.test_dryrun_fidelity import KIT
 
-WORKFLOW = KIT.parent / ".github" / "workflows" / "gentar-arena.yml"
+WORKFLOW = KIT.parent / "subject-template" / ".github" / "workflows" / "gentar-arena.yml"
 KEYS = ('"$RUNNER_TEMP/bench_key"', '"$RUNNER_TEMP/gentar_clone_key"')
 REMOVE = 'rm -f "$RUNNER_TEMP/bench_key" "$RUNNER_TEMP/gentar_clone_key"'
 
@@ -54,14 +54,14 @@ class KeyHygieneTest(unittest.TestCase):
     def test_every_key_write_is_under_umask_077(self):
         writes = [l for l in WORKFLOW.read_text().splitlines()
                   if ">" in l and any(k in l for k in KEYS)]
-        self.assertEqual(len(writes), 3, writes)
+        self.assertEqual(len(writes), 4, writes)
         for l in writes:
             with self.subTest(line=l.strip()):
                 self.assertIn("(umask 077;", l)
 
     def test_jobs_that_write_keys_start_without_stale_ones(self):
         jobs = steps_by_job()
-        for j in ("checks", "bench"):
+        for j in ("plan", "checks", "bench"):
             with self.subTest(job=j):
                 names = [s.splitlines()[0] for s in jobs[j]]
                 i = names.index("name: remove stale key files")
@@ -71,7 +71,7 @@ class KeyHygieneTest(unittest.TestCase):
 
     def test_jobs_that_write_keys_remove_them_last_and_always(self):
         jobs = steps_by_job()
-        for j in ("checks", "bench"):
+        for j in ("plan", "checks", "bench"):
             with self.subTest(job=j):
                 last = jobs[j][-1]
                 self.assertIn("if: always()", last)
@@ -176,10 +176,6 @@ class KeyHygieneTest(unittest.TestCase):
         proc, tmp = self._teardown(False)
         self.assertIsNone(proc.poll())                       # run.sh is running (not skipped)
         proc.terminate(); proc.wait(timeout=10)
-
-    def test_jobs_that_write_no_keys_are_untouched(self):
-        jobs = steps_by_job()
-        self.assertFalse(any(REMOVE in s for s in jobs["plan"]))
 
 
 if __name__ == "__main__":

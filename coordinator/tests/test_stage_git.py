@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PLAN = ROOT / "subject-template" / "gentar" / "plan.py"
+PLAN = ROOT / "kit" / "plan.py"
 SECRET = "ghp_SECRETVALUE1234567890"
 
 
@@ -96,7 +96,7 @@ class StageGitTest(unittest.TestCase):
         self.assertFalse(self.p.load_policy(f)["stage"]["git"])   # off by default
 
     def test_run_sh_calls_it_after_the_copy(self):
-        run = (ROOT / "subject-template" / "gentar" / "run.sh").read_text()
+        run = (ROOT / "kit" / "run.sh").read_text()
         copy = run.index('plan.py" stage-tree "$REPO" "subjects/$SUBJECT"')
         call = run.index('plan.py" stage-git "$REPO" "subjects/$SUBJECT"')
         self.assertGreater(call, copy)

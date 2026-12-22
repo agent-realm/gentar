@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RUN = ROOT / "subject-template" / "gentar" / "run.sh"
+RUN = ROOT / "kit" / "run.sh"
 ARENA = ROOT / "bin" / "arena"
 
 CALL = 'workspace_root_own "$GENTAR_BENCH_WORKSPACE_ROOT" || exit 2'

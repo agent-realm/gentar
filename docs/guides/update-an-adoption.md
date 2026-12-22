@@ -40,7 +40,8 @@ pull request of its own.
 
 | Files | What happens |
 |---|---|
-| the kit: `run.sh`, `plan.py`, `dryrun.py`, `release-gate.sh`, `mirror.sh`, the workflow | replaced with the new release's copies; an optional one you left out stays out |
+| `engine.toml` | names the new release, its commit and the scenario format |
+| the kit: `run.sh`, `release-gate.sh`, `mirror.sh`, the workflow | replaced with the new release's copies; an optional one you left out stays out |
 | `scenarios/`, `policy.toml`, `hooks.py` | untouched, unless the scenario format changed |
 | `gentar/README.md` and everything else | untouched |
 
@@ -52,6 +53,27 @@ number is `format` in `gentar/engine.toml`; a repository without that file is
 at format 1. A run with a gentar that reads another format is refused, and says
 which side is behind.
 
+## Leaving the copied layout (format 1 to 2)
+
+Up to 0.12.0 a repository held copies of gentar's programs. Since format 2 it
+holds a short starter, and `gentar/engine.toml` says which gentar to fetch.
+The first update past 0.12.0 makes the move:
+
+- `gentar/dryrun.py` and `gentar/plan.py` are removed. Use
+  `gentar/run.sh --dryrun` and `gentar/run.sh --plan`. The update lists every
+  line in your repository that still names the old files; it does not edit them.
+- `gentar/release-gate.sh` and `gentar/mirror.sh` keep their names and
+  arguments.
+- An edited `run.sh` listed in `[check] allow_drift` is refused, because it has
+  to become the starter. An edited `dryrun.py` or `plan.py` stays, and is said
+  to be unused.
+- An edited workflow stays too. Change its `python3 gentar/plan.py plan` step to
+  `gentar/run.sh --plan` yourself, or the plan job fails.
+- Your scenarios do not change.
+
+Every job that calls `gentar/run.sh` or `gentar/release-gate.sh` now needs to
+reach gentar's repository, the plan and release jobs included.
+
 ## When it refuses
 
 | It says | Do |
@@ -59,6 +81,7 @@ which side is behind.
 | a gentar file was changed in this repository | put the pinned copy back and move the change to `hooks.py` or `policy.toml`, or name the file in `[check] allow_drift` to keep yours |
 | the updated tree does not pass its checks | read the suites it names. One that passed and is now `UNVERIFIED` counts: it no longer proves anything here. So does a red one with more failures than before; if your suites depend on timing, run it again first. `--write --no-check` gives you the branch to fix them on |
 | gentar is older than the one this repository has | pass `--back` if you mean it |
+| `<ref>` is now commit ..., and engine.toml pins ... | the release tag was moved. Find out why before you change the pin |
 | branch already exists | delete it, or pass `--branch <name>` |
 
 Exit codes: `0` done or nothing to do, `1` the updated tree does not pass,
@@ -70,5 +93,4 @@ Exit codes: `0` done or nothing to do, `1` the updated tree does not pass,
   proven by your next bench run.
 - An arena mirror repository holds a few gentar files of its own. The update
   names the ones that changed; copy those there by hand.
-- An update to a branch or commit keeps the last release's pin in `run.sh`.
-  Set `GENTAR_REF` to that commit for as long as you test it.
+- An update to a branch pins the commit it names today, not the branch.

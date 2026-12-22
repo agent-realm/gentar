@@ -63,7 +63,8 @@ if sys.version_info < (3, 11):
 else:
     import tomllib
 
-HERE = Path(__file__).resolve().parent            # <repo>/gentar
+# <repo>/gentar: named by the repository's starter, since this file is not in it
+HERE = Path(os.environ.get("GENTAR_ADOPTION") or Path(__file__).resolve().parent)
 SCENARIOS = HERE / "scenarios"
 POLICY = HERE / "policy.toml"
 NAME = re.compile(r"[A-Za-z0-9._-]+")
@@ -141,13 +142,13 @@ _LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+[\"'][^\"']*[\"'])?\s*\)
 # outside mirror mode no mirror.sh.
 KIT_FILES = {
     "gentar/run.sh": "subject-template/gentar/run.sh",
-    "gentar/dryrun.py": "subject-template/gentar/dryrun.py",
-    "gentar/plan.py": "subject-template/gentar/plan.py",
     "gentar/release-gate.sh": "subject-template/gentar/release-gate.sh",
     "gentar/mirror.sh": "subject-template/gentar/mirror.sh",
     ".github/workflows/gentar-arena.yml":
         "subject-template/.github/workflows/gentar-arena.yml",
 }
+# Copies a repository held up to format 1; an allow_drift entry may still name one.
+RETIRED_KIT_FILES = {"gentar/dryrun.py", "gentar/plan.py"}
 OPTIONAL_KIT_FILES = {".github/workflows/gentar-arena.yml", "gentar/release-gate.sh",
                       "gentar/mirror.sh"}
 # With [arena] bench = "mirror", this repository's workflow is the kit's
@@ -256,7 +257,7 @@ def load_policy(path=POLICY):
                          "so the release gate reads its commit status: set [phase2] evidence = \"status\"")
     route_names(out)
     for f in _strings(out["check"]["allow_drift"], "[check] allow_drift"):
-        if f not in KIT_FILES:
+        if f not in KIT_FILES and f not in RETIRED_KIT_FILES:
             raise Refuse(f"[check] allow_drift: {f!r} is not a kit file "
                          f"(kit files: {', '.join(KIT_FILES)})")
     return out
@@ -285,27 +286,38 @@ def route_names(policy):
     return list(names)
 
 
+def engine_pin():
+    """gentar/engine.toml: {ref, commit, format}. The starter reads the first two
+    with sed, so they are held here to the one form it understands."""
+    own, data = HERE / "engine.toml", {}
+    text = own.read_text() if own.exists() else ""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise Refuse(f"engine.toml: not valid TOML: {exc}")
+    unknown = sorted(set(data) - {"ref", "commit", "format"})
+    if unknown:
+        raise Refuse(f"engine.toml: unknown key(s): {', '.join(unknown)} (known: ref, commit, format)")
+    for key in ("ref", "commit"):
+        value = data.setdefault(key, "")
+        if value and not re.search(rf'(?m)^{key}\s*=\s*"{re.escape(str(value))}"\s*(#.*)?$', text):
+            raise Refuse(f'engine.toml: write {key} as {key} = "...", on a line of its own')
+    fmt = data.setdefault("format", 1)
+    if not isinstance(fmt, int) or isinstance(fmt, bool) or fmt < 1:
+        raise Refuse(f"engine.toml: format must be a whole number, not {fmt!r}")
+    return data
+
+
 def format_problem(engine_root):
     """Why these scenarios and this engine do not fit, or None. The engine's
     number is its migrations/FORMAT, the repository's is `format` in
     gentar/engine.toml; either one missing means 1."""
     f = Path(engine_root) / "migrations" / "FORMAT"
     reads = int(f.read_text()) if f.exists() else 1
-    own, mine = HERE / "engine.toml", 1
-    if own.exists():
-        try:
-            data = tomllib.loads(own.read_text())
-        except tomllib.TOMLDecodeError as exc:
-            raise Refuse(f"engine.toml: not valid TOML: {exc}")
-        unknown = sorted(set(data) - {"format"})
-        if unknown:
-            raise Refuse(f"engine.toml: unknown key(s): {', '.join(unknown)} (known: format)")
-        mine = data.get("format", 1)
-        if not isinstance(mine, int) or isinstance(mine, bool) or mine < 1:
-            raise Refuse(f"engine.toml: format must be a whole number, not {mine!r}")
+    mine = engine_pin()["format"]
     if mine > reads:
         return (f"these scenarios are format {mine}, and this gentar reads format {reads}: "
-                "they need a newer gentar (GENTAR_REF, or the pin in gentar/run.sh)")
+                "they need a newer gentar (the ref in gentar/engine.toml, or GENTAR_REF)")
     if mine < reads:
         return (f"these scenarios are format {mine}, and this gentar reads format {reads}: "
                 "migrate them with gentar/run.sh --update")
@@ -767,6 +779,14 @@ def lint(policy, engine_root):
     #    policy.toml, scenarios/.
     allowed = set(policy["check"]["allow_drift"]) if policy else set()
     repo = HERE.parent
+    for gone in sorted(RETIRED_KIT_FILES):
+        if (repo / gone).exists() and HERE != Path(__file__).resolve().parent:
+            print(f"note: {gone} is not used: gentar runs its own copy. Move what you changed in "
+                  "it to hooks.py, then remove it (and its [check] allow_drift entry)")
+    pin, commit = engine_pin(), os.environ.get("GENTAR_KIT_COMMIT")
+    if commit and not pin["commit"] and os.environ.get("GENTAR_KIT_REF") == pin["ref"]:
+        problems.append(f'engine.toml: no commit for {pin["ref"]}, so a moved tag would go '
+                        f'unnoticed; write: commit = "{commit}"')
     for mine, theirs in kit_files(policy).items():
         a, b = repo / mine, Path(engine_root) / theirs
         if not b.exists():
@@ -776,7 +796,7 @@ def lint(policy, engine_root):
                 print(f"note: {mine} not present (fine for a repo without the kit's CI "
                       f"workflow, a release gate or the arena mirror)")
             else:
-                problems.append(f"{mine}: missing (copy it from the kit)")
+                problems.append(f"{mine}: missing (gentar/run.sh --update restores it)")
         elif a.read_bytes() != b.read_bytes():
             if mine in allowed:
                 print(f"note: {mine} differs from the kit (allowed by [check] allow_drift)")
@@ -846,7 +866,7 @@ def lint(policy, engine_root):
 # Never staged, from git or not: gentar/.arena holds .env and the bench key,
 # gentar/reports holds old verdicts, and .git holds the job's auth header on
 # CI (stage-git builds a fresh one when the policy asks for history).
-STAGE_EXCLUDE = (".git", "gentar/.arena", "gentar/reports")
+STAGE_EXCLUDE = (".git", "gentar/.arena", "gentar/.engine", "gentar/reports")
 
 
 def shipped_files(repo: str):
@@ -1100,6 +1120,11 @@ def main(argv):
                                  ";".join(" ".join(g) for g in x["groups"]),
                                  " ".join(x["forwarded"])]))
             return 0
+        if cmd == "pin" and len(argv) == 2:       # run.sh without its starter
+            if not engine_pin()["ref"]:
+                raise Refuse("gentar/engine.toml names no ref (or set GENTAR_REF)")
+            print(engine_pin()["ref"])
+            return 0
         if cmd == "format" and len(argv) == 3:    # run.sh, before a bench run
             why = format_problem(argv[2])
             if why:
@@ -1142,7 +1167,7 @@ def main(argv):
         print(f"plan: {exc}", file=sys.stderr)
         return 2
     print("usage: gentar/plan.py plan | lint [engine-root] | gate-config | arena-config | "
-          "route | scenarios | format <engine-root> | stage-tree <repo> <dest> | stage-git <repo> <dest> | "
+          "route | scenarios | pin | format <engine-root> | stage-tree <repo> <dest> | stage-git <repo> <dest> | "
           "review <ref>",
           file=sys.stderr)
     return 2

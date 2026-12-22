@@ -36,7 +36,16 @@ Adopters pin a release tag, not a branch.
   not change what a file says unless it declares it, and every declared change is printed.
 - **`--check` says when a newer gentar release is out.** A notice; it never fails.
 
-Kit files changed: `run.sh`, `plan.py`, `dryrun.py`.
+### Changed for adopters (scenario format 2)
+- **gentar's code leaves the repositories that use it.** `gentar/run.sh` is now a short starter:
+  it reads `gentar/engine.toml` (release tag, commit id, format), fetches that gentar once into
+  `gentar/.engine/` and hands over to its `kit/`. About 3,000 copied lines go, and an ordinary
+  update changes only the pin. A release tag that was moved is refused. `gentar/dryrun.py` and
+  `gentar/plan.py` are gone: use `gentar/run.sh --dryrun` and `--plan`. Scenarios do not change.
+  `gentar/run.sh --update`, or `bin/update-subject` from 0.12.0 and older, makes the move
+  ([guide](docs/guides/update-an-adoption.md)).
+- The workflow's plan job fetches gentar too, so a private gentar's deploy key is used there as
+  well, and removed at the end of the job.
 
 ### Fixed
 - **The dry-run removes its scratch homes when they hold read-only directories.** Go's module

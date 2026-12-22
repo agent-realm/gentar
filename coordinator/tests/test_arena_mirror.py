@@ -26,8 +26,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.kit import copy_kit
+
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "subject-template" / "gentar"
+KIT = ROOT / "kit"
 PLAN = KIT / "plan.py"
 KIT_WF = ROOT / "subject-template" / ".github" / "workflows" / "gentar-arena.yml"
 PUBLIC_WF = ROOT / "subject-template" / "mirror" / "public" / ".github" / "workflows" / "gentar-arena.yml"
@@ -182,7 +184,7 @@ class MirrorPolicyTest(unittest.TestCase):
 
     def test_config_commands(self):
         repo = self.tmp / "repo"
-        shutil.copytree(KIT, repo / "gentar")
+        copy_kit(repo / "gentar")
         (repo / "gentar" / "policy.toml").write_text(MIRROR_POLICY)
         run = lambda c: subprocess.run(["python3", "gentar/plan.py", c], cwd=repo,
                                        capture_output=True, text=True).stdout
@@ -199,11 +201,13 @@ class ExampleNineTest(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         repo = tmp / "repo"
-        shutil.copytree(KIT, repo / "gentar")
+        copy_kit(repo / "gentar")
         shutil.rmtree(repo / "gentar" / "scenarios")
         shutil.copytree(ex / "scenarios", repo / "gentar" / "scenarios")
         shutil.copy(ex / "policy.toml", repo / "gentar" / "policy.toml")
-        r = subprocess.run(["python3", "gentar/plan.py", "lint", str(tmp / "no-engine")],
+        engine = tmp / "engine"               # only its format, no kit to compare with
+        shutil.copytree(ROOT / "migrations", engine / "migrations")
+        r = subprocess.run(["python3", "gentar/plan.py", "lint", str(engine)],
                            cwd=repo, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         r = subprocess.run(["python3", "gentar/plan.py", "arena-config"], cwd=repo,
@@ -401,7 +405,7 @@ class MirrorRouteTest(unittest.TestCase):
         git("-C", srv, "symbolic-ref", "HEAD", "refs/heads/main")
         git("init", "-q", w)
         git("-C", w, "checkout", "-q", "-b", "main")
-        shutil.copytree(KIT, Path(w) / "gentar", dirs_exist_ok=True)
+        copy_kit(Path(w) / "gentar", dirs_exist_ok=True)
         shutil.rmtree(Path(w) / "gentar" / "scenarios")
         (Path(w) / "gentar" / "scenarios").mkdir()
         (Path(w) / "gentar" / "scenarios" / "s.toml").write_text(
@@ -480,7 +484,7 @@ class MirrorDispatchTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.repo = self.tmp / "repo"
-        shutil.copytree(KIT, self.repo / "gentar")
+        copy_kit(self.repo / "gentar")
         (self.repo / "gentar" / "policy.toml").write_text(MIRROR_POLICY)
         self.fix = self.tmp / "fix"
         self.fix.mkdir()

@@ -31,7 +31,7 @@ template suite `gentar/scenarios/first-suite.toml` (see
 [trying an example](../README.md#trying-an-example)), then:
 
 ```bash
-gentar/dryrun.py                     # replays the step; the join reads UNVERIFIED
+gentar/run.sh --dryrun                     # replays the step; the join reads UNVERIFIED
 gentar/run.sh example-self-report    # for real, on a bench; the exit code is the verdict
 ```
 

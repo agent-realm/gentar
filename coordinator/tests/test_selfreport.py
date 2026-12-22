@@ -17,6 +17,8 @@ from unittest import mock
 from gentar import selfreport
 from gentar.toml_scenario import ScenarioError, TomlScenario
 
+from tests.kit import copy_kit
+
 ROOT = Path(__file__).resolve().parents[2]
 # coordinator/scenarios in a checkout, /app/scenarios in the image
 SCENARIO = Path(__file__).resolve().parents[1] / "scenarios" / "otlp-selfreport.toml"
@@ -205,7 +207,7 @@ class WiringTest(unittest.TestCase):
         self.assertIn("BigInt(Date.now()) * 1000000n", step)
 
 
-KIT = ROOT / "subject-template" / "gentar"
+KIT = ROOT / "kit"
 
 
 @unittest.skipUnless(KIT.exists(), "the kit is not in the image build context")
@@ -221,7 +223,7 @@ class DryRunTest(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         repo = tmp / "repo"
-        shutil.copytree(KIT, repo / "gentar")
+        copy_kit(repo / "gentar")
         sc = repo / "gentar" / "scenarios"
         shutil.rmtree(sc)
         sc.mkdir()

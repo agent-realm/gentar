@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RUN = ROOT / "subject-template" / "gentar" / "run.sh"
+RUN = ROOT / "kit" / "run.sh"
 ARENA = ROOT / "bin" / "arena"
 SYSTEM = "/usr/bin:/bin:/usr/sbin:/sbin"
 # What the fallback path calls, linked into a PATH without flock, so that the

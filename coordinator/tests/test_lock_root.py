@@ -17,9 +17,10 @@ import uuid
 from pathlib import Path
 
 from tests.test_staging_lock import Holder, wait_until
+from tests.kit import copy_kit
 
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "subject-template" / "gentar"
+KIT = ROOT / "kit"
 RUN = KIT / "run.sh"
 ARENA = ROOT / "bin" / "arena"
 
@@ -157,7 +158,7 @@ class RunShUsesThePrivateRootTest(unittest.TestCase):
         self.root = Path(f"/tmp/gentar-locks-{self.user}")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.repo = self.tmp / "repo"
-        shutil.copytree(KIT, self.repo / "gentar")
+        copy_kit(self.repo / "gentar")
         sc = self.repo / "gentar" / "scenarios"
         shutil.rmtree(sc)
         sc.mkdir()

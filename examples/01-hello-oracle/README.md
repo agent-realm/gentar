@@ -20,7 +20,7 @@ template suite `gentar/scenarios/first-suite.toml` (see
 [trying an example](../README.md#trying-an-example)), then:
 
 ```bash
-gentar/dryrun.py            # replay locally in about a second, no bench
+gentar/run.sh --dryrun            # replay locally in about a second, no bench
 gentar/run.sh example-hello-oracle        # for real, on a bench; the exit code is the verdict
 ```
 
