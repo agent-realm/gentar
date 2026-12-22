@@ -41,7 +41,7 @@ Adopters pin a release tag, not a branch.
   it reads `gentar/engine.toml` (release tag, commit id, format), fetches that gentar once into
   `gentar/.engine/` and hands over to its `kit/`. About 3,000 copied lines go, and an ordinary
   update changes only the pin. A release tag that was moved is refused. `gentar/dryrun.py` and
-  `gentar/plan.py` are gone: use `gentar/run.sh --dryrun` and `--plan`. Scenarios do not change.
+  `gentar/plan.py` are gone: use `gentar/run.sh --dryrun` and `--plan`. Scenarios are not changed.
   `gentar/run.sh --update`, or `bin/update-subject` from 0.12.0 and older, makes the move
   ([guide](docs/guides/update-an-adoption.md)).
 - The workflow's plan job fetches gentar too, so a private gentar's deploy key is used there as

@@ -69,7 +69,9 @@ The first update past 0.12.0 makes the move:
   to be unused.
 - An edited workflow stays too. Change its `python3 gentar/plan.py plan` step to
   `gentar/run.sh --plan` yourself, or the plan job fails.
-- Your scenarios do not change.
+- Your scenarios are not changed. If one asserts that a removed file exists, it
+  fails after the move and the update stops, naming the suite. Decide what it
+  should assert now, on the branch `--write --no-check` gives you.
 
 Every job that calls `gentar/run.sh` or `gentar/release-gate.sh` now needs to
 reach gentar's repository, the plan and release jobs included.
