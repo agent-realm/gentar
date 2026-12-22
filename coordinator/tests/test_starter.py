@@ -172,6 +172,19 @@ class StarterTest(unittest.TestCase):
             self.assertEqual(git(self.repo / "gentar/.engine" / self.first,
                                  "status", "--porcelain"), "")
 
+    def test_a_copy_another_run_just_finished_is_not_deleted(self):
+        # `find` runs between "no copy here" and "is it damaged?": a whole other
+        # first run happens there, and find itself fails as it may beside one.
+        fake, copy = self.tmp / "bin", self.repo / "gentar/.engine" / self.first
+        fake.mkdir()
+        (fake / "find").write_text(f'#!/bin/sh\nPATH="{os.environ["PATH"]}" /bin/bash gentar/run.sh --route '
+                                   f'&& ls -di "{copy}" > "{self.tmp}/other"\nexit 1\n')
+        (fake / "find").chmod(0o755)
+        r = self.ok(self.run_it("--route", PATH=f"{fake}{os.pathsep}{os.environ['PATH']}"))
+        self.assertNotIn("damaged", r.stderr)
+        self.assertEqual((self.tmp / "other").read_text().split()[0], str(copy.stat().st_ino))
+        self.assertEqual(list(copy.parent.glob("fetch.*")), [])
+
     def test_the_gentar_that_ran_takes_the_arena_down(self):
         (self.engine / "kit/run.sh").write_text('#!/bin/sh\necho "new gentar: $*"\n')
         self.release("v0.91.0")

@@ -65,11 +65,14 @@ fi
 if [ -z "$commit" ] || ! whole "$commit"; then
   mkdir -p "$cache"
   echo '*' > "$cache/.gitignore"         # never committed, whatever the repository ignores
-  find "$cache" -maxdepth 1 -name 'fetch.*' -mtime +0 -exec rm -rf {} +    # left by a killed run
+  find "$cache" -maxdepth 1 -name 'fetch.*' -mtime +0 -exec rm -rf {} + 2>/dev/null || true    # left by a killed run
+  # Looked at again: another first run may have put a good one there since.
   # Before the fetch, never after it: by then another run may have replaced it.
-  if [ -n "$commit" ] && [ -e "$cache/$commit" ]; then
+  if [ -n "$commit" ] && [ -e "$cache/$commit" ] && ! whole "$commit"; then
     echo "gentar: $cache/$commit was damaged or edited: fetching it again" >&2
-    rm -rf "${cache:?}/$commit"
+    bad=$(mktemp -d "$cache/fetch.XXXXXX")       # moved away in one step, then removed
+    mv "$cache/$commit" "$bad/" 2>/dev/null || true
+    rm -rf "$bad"
   fi
   tmp=$(mktemp -d "$cache/fetch.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
