@@ -502,7 +502,7 @@ def run_check(root, sha, tmp, label):
            if k not in ("GENTAR_DIR", "GENTAR_CLONE_SSH_KEY", "GENTAR_FORK_PR",
                         "GENTAR_LOCK_HOLDER_PID", "GITHUB_ACTIONS",
                         # these name the repository that asked, not the scratch tree
-                        "GENTAR_ADOPTION", "GENTAR_KIT_REF", "GENTAR_KIT_COMMIT")}
+                        "GENTAR_ADOPTION", "GENTAR_KIT_REF", "GENTAR_KIT_COMMIT", "GITHUB_BASE_REF")}
     env.pop("GENTAR_REF", None)
     if not toml_at(root, "HEAD", PIN_FILE).get("ref"):
         env["GENTAR_REF"] = sha        # else the tree's own pin is part of the check

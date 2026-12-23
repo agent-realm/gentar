@@ -34,6 +34,12 @@ Adopters pin a release tag, not a branch.
   refused, naming the side that is behind. A release that raises it ships the migration
   `--update` runs, and frozen suites hold every release to the current number. A migration may
   not change what a file says unless it declares it, and every declared change is printed.
+- **A drift gate, off until a repository adds `gentar/surface.toml`.** The file holds a command that
+  prints what a user can touch (subcommands, configuration keys), and for each item the suites that
+  prove it or the reason none does. `--check` then fails on an item with neither, on a suite for a
+  new item that passes without it, and on an assertion changed or removed with no reason in a
+  commit message. `gentar/run.sh --surface` runs it alone
+  ([guide](docs/guides/drift-gate.md)).
 - **`--check` says when a newer gentar release is out.** A notice; it never fails.
 
 ### Changed for adopters (scenario format 2)
@@ -47,6 +53,8 @@ Adopters pin a release tag, not a branch.
 - **`gentar/run.sh` is safe in a git hook.** In a linked worktree's hook git names the repository
   being committed to, and 0.12.0's `--check` and `--stage-engine` changed that repository's `origin`
   to gentar's address and gave it gentar's tags. If yours ran there, look at `git remote -v`.
+- `gentar/run.sh --review` on a branch starts where the branch left the default one, not at the last
+  commit that touched a scenario.
 - The workflow's plan job fetches gentar too, so a private gentar's deploy key is used there as
   well, and removed at the end of the job.
 

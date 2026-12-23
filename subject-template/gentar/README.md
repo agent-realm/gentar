@@ -187,6 +187,7 @@ together.
 ```bash
 gentar/run.sh --review                  # no engine, no Docker, no bench
 gentar/run.sh --review --since v1.4.0   # diff from a ref of your choosing
+gentar/run.sh --surface                 # items with no suite, once surface.toml lists them
 ```
 
 It lists what the repo ships that no suite mentions, then a
@@ -552,6 +553,7 @@ and CI run the same way.
 gentar/
   scenarios/*.toml   # suites (this repo's own)
   policy.toml        # run policy — which suites run when (this repo's own)
+  surface.toml       # optional: what users can touch, and the suite for each (this repo's own)
   hooks.py           # dry-run hooks: prepare(), HIDE_FROM_PATH (this repo's own)
   engine.toml        # which gentar this repo runs; moved by run.sh --update
   run.sh             # kit — the starter: --check, --dryrun, --plan, --route, --down, --update
