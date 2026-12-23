@@ -161,6 +161,50 @@ class SurfaceTest(unittest.TestCase):
         self.pause(run="run-ok")
         self.clean()
 
+    def test_another_assertion_failing_there_proves_nothing_about_the_item(self):
+        self.tool("run", "stop", "pause", "wait")
+        self.suite("both", pause="pause-ok")
+        p = self.repo / "gentar/scenarios/both.toml"
+        p.write_text(p.read_text().replace('"true"', '"true # wait"'))
+        self.surface('"cmd: run" = "runs"\n"cmd: stop" = "runs"\n"cmd: pause" = "both"\n"cmd: wait" = "both"')
+        self.commit("two at once")
+        self.fails("'cmd: wait' is new, and both fails on the code from before it, but no part")
+        self.assertNotIn("'cmd: pause' is new", self.run_it().stderr)
+        self.suite("both", pause="pause-ok", wait="wait-ok")
+        self.commit("both proven")
+        self.clean()
+
+    def test_a_failure_after_one_that_printed_several_lines_still_counts(self):
+        self.tool("run", "stop", "pause", "wait")
+        self.suite("both", pause="pause-ok", wait="wait-ok")
+        p = self.repo / "gentar/scenarios/both.toml"
+        p.write_text(p.read_text().replace('"$WORKSPACE_DIR/tool" pause', '"$WORKSPACE_DIR/tool" pause || printf "a\\nb\\n"'))
+        self.surface('"cmd: run" = "runs"\n"cmd: stop" = "runs"\n"cmd: pause" = "both"\n"cmd: wait" = "both"')
+        self.commit("noisy")
+        self.clean()
+
+    def test_a_finer_list_is_not_new_code(self):
+        self.surface('"cmd: run" = "runs"', command="sh tool list | grep run")
+        self.commit("coarse")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.surface('"cmd: run" = "runs"\n"cmd: stop" = "runs"')
+        self.commit("finer")
+        self.clean()
+
+    def test_an_item_that_loses_its_suite_is_said(self):
+        self.surface('"cmd: run" = "runs"', '"cmd: stop" = "x"')
+        self.commit("uncovered")
+        self.assertIn("'cmd: stop' had a suite and now has none: reason 'x'", self.clean())
+
+    def test_taking_the_format_out_does_not_hide_a_removed_assertion(self):
+        (self.repo / "gentar/engine.toml").write_text('ref = "v1"\nformat = 2\n')
+        self.commit("format 2")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        (self.repo / "gentar/engine.toml").write_text('ref = "v1"\n')
+        self.suite("runs", run="run-ok", stop="")
+        self.commit("edit")
+        self.fails("runs: 1 assertion(s) changed or removed")
+
     # -- an expectation that changes
 
     def test_a_changed_or_removed_assertion_needs_a_reason(self):
@@ -176,6 +220,17 @@ class SurfaceTest(unittest.TestCase):
                 self.fails("runs: 1 assertion(s)")
                 self.commit("why\n\nGentar-Reason: runs: stop is silent now")
                 self.clean()
+
+    def test_an_assertion_only_a_bench_can_check_now_is_said(self):
+        p = self.repo / "gentar/scenarios/runs.toml"
+        p.write_text(p.read_text().replace('agent = "shell"', 'agent = "shell"\nbench_only = "slow"'))
+        self.commit("bench only")
+        self.assertIn("2 assertion(s) that were checked here now need a bench", self.clean())
+
+    def test_a_reason_is_printed_with_what_it_covers(self):
+        self.suite("runs", run="run-ok", stop="")
+        self.commit("edit\n\nGentar-Reason: runs: stop is silent now")
+        self.assertIn("1 assertion(s) changed or removed, with the reason  runs: stop is silent now", self.clean())
 
     def test_a_moved_assertion_is_still_there(self):
         self.suite("runs", run="run-ok")

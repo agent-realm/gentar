@@ -10,12 +10,18 @@ It is off until you add `gentar/surface.toml`. From then on
 
 Write a command that prints one item a line, from the program itself: its
 subcommands, its configuration keys. A list kept by hand is forgotten the same
-way a suite is. Many command-line libraries can already do it.
+way a suite is.
 
 ```toml
 # gentar/surface.toml
-command = "go run . __surface"      # runs in the repository's root
+command = "python3 gentar/surface.py"      # runs in the repository's root
 ```
+
+A script in `gentar/` that reads your source is the better choice over a hidden
+subcommand. The check also runs the command on the code from before the branch,
+with today's `gentar/`: a script there lists the old code in today's detail, so
+a list that got finer does not make old things look new. If it matches the
+source by its shape, test it against the built program.
 
 An item is any text. `cmd: run` and `key: account.headers` are good ones: the
 part before the colon is for the reader.
@@ -48,16 +54,19 @@ The suite must mention every word of the item in what it does or asserts:
 | the command no longer prints it | remove the line |
 | names the suite ..., which never mentions ... | name the suite that does, or add the assertion |
 | is new, and ... passes on the code from before it | the suite proves nothing about the new item: assert what only the new code does |
+| is new, and ... fails on the code from before it, but no part that fails there mentions it | something else in the suite is new. Use the item in the step or assertion that needs it |
 | assertion(s) changed or removed without a reason | say in a commit message of the branch why the behaviour changed |
 
-The last two compare a branch with the commit it left the default branch at.
+The last three compare a branch with the commit it left the default branch at.
 The reason is a line in any commit message of the branch:
 
 ```
 Gentar-Reason: <suite or item>: <why>
 ```
 
-An assertion that moved to another suite is not missing.
+An assertion that moved to another suite is not missing. The check also prints,
+without failing: what each reason covers, an item that lost its suite, and
+assertions that now need a bench or a credential.
 
 ## What it does not see
 
@@ -66,8 +75,8 @@ An assertion that moved to another suite is not missing.
   [the review report](review-an-adaptation.md).
 - Whether a suite only a bench can run would fail on the old code. It says so
   and does not fail.
-- Why a suite fails on the old code. One that breaks there for another reason
-  counts as able to fail.
+- Why a part fails on the old code. A step that breaks there takes the
+  assertions after it down, and each of them counts for the items it mentions.
 - A step or a wait that was weakened. Only assertions are compared.
 - Its own removal: deleting `gentar/surface.toml` turns it off. That is plain in
   the pull request.

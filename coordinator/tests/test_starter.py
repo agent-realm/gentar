@@ -112,6 +112,13 @@ class StarterTest(unittest.TestCase):
         self.assertIn("2 item(s)", self.ok(self.run_it("--check")).stdout)
         self.assertIn("2 item(s)", self.ok(self.run_it("--surface")).stdout)
 
+    def test_check_refuses_a_pin_without_its_format(self):
+        pin = self.repo / "gentar/engine.toml"
+        pin.write_text(pin.read_text().replace("format = 2\n", ""))
+        r = self.run_it("--check")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("these scenarios are format 1, and this gentar reads format 2", r.stderr)
+
     def test_a_pinned_commit_is_fetched_once(self):
         self.ok(self.run_it("--dryrun"))
         self.ok(self.run_it("--dryrun", GENTAR_REPO_URL=str(self.tmp / "gone")))

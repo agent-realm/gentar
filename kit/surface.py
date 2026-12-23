@@ -15,8 +15,8 @@ Always checked: every item has a suite or a reason, nothing listed is gone,
 and a named suite mentions its item. On a branch, against the commit it left
 the default branch at:
 
-  - a suite for a new item must fail on the old code, where the item does not
-    exist. One that passes there proves nothing about it;
+  - the suite for a new item must fail on the old code, where the item does not
+    exist, and in a part that mentions it. Else it proves nothing about it;
   - an assertion that changed or went away needs a reason, in a commit message
     of the branch:   Gentar-Reason: <suite or item>: <why>
 
@@ -167,6 +167,16 @@ def assertions(doc):
     return out
 
 
+def bench_bound(old_suites, new_suites):
+    """How many assertions a dry-run could check before, that now only a bench
+    (or a credential) can. Still there, so no failure; said, because the check
+    stops proving them."""
+    def count(suites, here_only):
+        return Counter(a for doc in suites.values() for a in assertions(doc) if not here_only
+                       or not any((doc.get("scenario") or {}).get(k) for k in ("bench_only", "credentials")))
+    return ((count(old_suites, True) - count(new_suites, True)) & count(new_suites, False)).total()
+
+
 def gone(old_suites, new_suites, why):
     """Assertions of the old suites that no suite holds any more. One that moved
     to another suite is still there."""
@@ -179,15 +189,35 @@ def gone(old_suites, new_suites, why):
                 left[a] -= 1
             else:
                 lost += 1
-        if lost and not given(why, name):
+        if lost and given(why, name):
+            said = next(w for w in why if w.startswith(f"{name}:"))
+            print(f"surface: {lost} assertion(s) changed or removed, with the reason  {said}")
+        elif lost:
             out.append(f"{name}: {lost} assertion(s) changed or removed without a reason. If the behaviour "
                        f"was meant to change, say so in a commit message:  {REASON}: {name}: <why>")
     return out
 
 
-def on_old_code(old, names):
-    """{suite: its dry-run verdict on the code before this branch}. Today's
-    gentar/ directory, everything else as it was."""
+def failed(doc, said):
+    """The words of each part of a suite that failed in a dry run, read from
+    the lines under its verdict."""
+    steps = doc.get("oracle", {}).get("steps", [])
+    commands = doc.get("verify", {}).get("commands", [])
+    out = []
+    for kind, n, rest in re.findall(r"(?m)^  (step|verify|turn|file) (\d*)(.*)$", said):
+        if kind in ("step", "verify"):
+            parts = steps if kind == "step" else commands
+            part = parts[int(n)] if n and int(n) < len(parts) else ""
+        else:
+            part = doc.get("driver", {}) if kind == "turn" else rest
+        out.append(mentioned({"part": part}))
+    return out
+
+
+def on_old_code(old, command, names):
+    """What today's command lists on the code before this branch, and {suite:
+    (its dry-run verdict there, the lines under it)}. Today's gentar/
+    directory, everything else as it was."""
     tmp = Path(tempfile.mkdtemp(prefix="gd-"))
     try:
         tree, homes = tmp / "old", tmp / "t"
@@ -199,12 +229,22 @@ def on_old_code(old, names):
             if rel.startswith("gentar/") and not rel.endswith("/"):
                 (tree / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(REPO / rel, tree / rel, follow_symlinks=False)
+        # A list that got finer names things that were there all along.
+        try:
+            had = subprocess.run(["bash", "-c", command], cwd=tree, capture_output=True, text=True,
+                                 stdin=subprocess.DEVNULL, timeout=600)
+            there = {line.strip() for line in had.stdout.splitlines()} if had.returncode == 0 else set()
+        except subprocess.TimeoutExpired:
+            there = set()
         env = {**os.environ, "GENTAR_ADOPTION": str(tree / "gentar"), "TMPDIR": str(homes)}
         env.pop("GENTAR_DRYRUN_UNVERIFIED", None)
         r = subprocess.run([sys.executable, str(Path(__file__).with_name("dryrun.py")),
                             *(f"gentar/scenarios/{n}.toml" for n in names)],
                            cwd=tree, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        return dict(re.findall(r"(?m)^(\S+)\.toml: (.*)$", r.stdout))
+        # name, verdict, everything up to the next verdict: what a command
+        # printed runs over several lines, and not all are indented
+        cut = re.split(r"(?m)^(\S+)\.toml: (.*)$", r.stdout)
+        return there, {n: (v, said) for n, v, said in zip(cut[1::3], cut[2::3], cut[3::3])}
     finally:
         subprocess.run(["chmod", "-R", "u+w", str(tmp)], capture_output=True)   # Go's module cache
         shutil.rmtree(tmp, ignore_errors=True)
@@ -234,18 +274,33 @@ def check():
         before = at(old, "surface.toml")
         was_format, now_format = (parsed(t or "", "engine.toml").get("format", 1) for t in (
             at(old, "engine.toml"), (HERE / "engine.toml").read_text() if (HERE / "engine.toml").exists() else ""))
-        if was_format == now_format:
-            problems += gone(suites_at(old), docs, why)
+        if now_format <= was_format:          # taking the line out is not a migration
+            were = suites_at(old)
+            problems += gone(were, docs, why)
+            if n := bench_bound(were, docs):
+                print(f"surface: {n} assertion(s) that were checked here now need a bench or a credential")
         else:
             print("surface: the scenario format changed on this branch, so its assertions are not compared")
         # An item in no list before is new code. Without a list before, nobody knows.
         known = load(before, "surface.toml before this branch") if before is not None else None
         new = {i: n for i, n in cfg["suites"].items() if known and i in items
                and i not in known["suites"] and i not in known["no_suite"]}
-        verdicts = on_old_code(old, sorted({n for v in new.values() for n in v if n in docs})) if new else {}
+        there, verdicts = (on_old_code(old, cfg["command"], sorted({n for v in new.values() for n in v if n in docs}))
+                           if new else (set(), {}))
+        for i in sorted(known["suites"] if known else ()):
+            if i not in cfg["suites"]:
+                print(f"surface: {i!r} had a suite and now has none: "
+                      + (f"reason {cfg['no_suite'][i]!r}" if i in cfg["no_suite"] else "no longer listed"))
         for i, names in sorted(new.items()):
-            said = {n: verdicts.get(n, "no verdict") for n in names if n in docs}
-            if any("FAIL" in v for v in said.values()) or given(why, i) or not said:
+            said = {n: verdicts.get(n, ("no verdict", ""))[0] for n in names if n in docs}
+            proven = any(words(i) <= part for n in said if n in verdicts for part in failed(docs[n], verdicts[n][1]))
+            if i in there or proven or given(why, i) or not said:
+                continue
+            other = [n for n, v in said.items() if "FAIL" in v]
+            if other:
+                problems.append(f"{i!r} is new, and {', '.join(other)} fails on the code from before it, but no "
+                                f"part that fails there mentions it. Put {i!r} in the assertion or step that "
+                                f"needs the new code; or say why in a commit message:  {REASON}: {i}: <why>")
                 continue
             passed = [n for n, v in said.items() if v == "ALL PASS"]
             if passed:

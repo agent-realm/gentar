@@ -36,8 +36,8 @@ Adopters pin a release tag, not a branch.
   not change what a file says unless it declares it, and every declared change is printed.
 - **A drift gate, off until a repository adds `gentar/surface.toml`.** The file holds a command that
   prints what a user can touch (subcommands, configuration keys), and for each item the suites that
-  prove it or the reason none does. `--check` then fails on an item with neither, on a suite for a
-  new item that passes without it, and on an assertion changed or removed with no reason in a
+  prove it or the reason none does. `--check` then fails on an item with neither, on a new item
+  whose suite does not need it to pass, and on an assertion changed or removed with no reason in a
   commit message. `gentar/run.sh --surface` runs it alone
   ([guide](docs/guides/drift-gate.md)).
 - **`--check` says when a newer gentar release is out.** A notice; it never fails.
