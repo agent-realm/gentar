@@ -220,6 +220,8 @@ def failed(doc, said):
     commands = doc.get("verify", {}).get("commands", [])
     out = []
     for kind, n, rest in re.findall(r"(?m)^  (step|verify|turn|file) (\d*)(.*)$", said):
+        if "NOT verified here" in rest:
+            continue                      # a turn only the arena can take: nothing failed
         if kind in ("step", "verify"):
             parts = steps if kind == "step" else commands
             part = parts[int(n)] if n and int(n) < len(parts) else ""

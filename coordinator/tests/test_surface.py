@@ -154,6 +154,17 @@ class SurfaceTest(unittest.TestCase):
         p.write_text(p.read_text().replace('agent = "shell"', 'agent = "shell"\nbench_only = "needs a bench"'))
         self.assertIn("whether its suite can fail is not known here: pauses: UNVERIFIED", self.clean())
 
+    def test_a_turn_only_the_arena_can_take_proves_nothing(self):
+        self.tool("run", "stop", "pause")
+        (self.repo / "gentar/scenarios/pauses.toml").write_text(
+            '[scenario]\nname = "pauses"\nsubject = "scratch"\nagent = "shell"\n\n'
+            '[driver]\ncommand = \'sh "$WORKSPACE_DIR/tool" pause\'\n\n'
+            '[[driver.turns]]\ntype = "pick"\nlabel = "pause"\n')
+        self.surface('"cmd: run" = "runs"\n"cmd: stop" = "runs"\n"cmd: pause" = "pauses"')
+        self.commit("pause")
+        # Not a failure, and not a proof either: the line that says so is not one that failed.
+        self.assertIn("whether its suite can fail is not known here: pauses: UNVERIFIED", self.clean())
+
     def test_the_first_list_is_not_all_new(self):
         git(self.repo, "rm", "-q", "--cached", "gentar/surface.toml")
         git(self.repo, "commit", "-q", "-m", "no list yet")
