@@ -94,7 +94,7 @@ def listed(command):
 def words(item):
     """What a suite must mention: every word of the item. A kind in front
     ("key: account.headers") is for the reader."""
-    return set(re.findall(r"[A-Za-z0-9_-]*[A-Za-z0-9][A-Za-z0-9_-]*", re.sub(r"^[A-Za-z ]+: ", "", item)))
+    return set(re.findall(r"[\w-]*[^\W_][\w-]*", re.sub(r"^(?:[^\W\d_]| )+: ", "", item)))
 
 
 def strings(value):
@@ -108,7 +108,7 @@ def strings(value):
 def mentioned(doc):
     """The words in what a suite does and asserts; not in its name or comments."""
     text = "\n".join(strings({k: v for k, v in doc.items() if k != "scenario"}))
-    return set(re.findall(r"[A-Za-z0-9_-]+", text))
+    return set(re.findall(r"[\w-]+", text))
 
 
 def parsed(text, name):
@@ -157,20 +157,35 @@ def at(rev, path):
         return None
 
 
+def before_or_none(read, what):
+    """A file as it was before this branch, or None when it cannot be read
+    there. The branch may be the one that repairs it: said, and gone on."""
+    try:
+        return read()
+    except Refuse as exc:
+        print(f"surface: before this branch, {exc}: so {what}")
+        return None
+
+
 def suites_at(rev):
     names = _git(REPO, "ls-tree", "-z", "--name-only", rev, "gentar/scenarios/").split("\0")
-    return {n.rsplit("/", 1)[-1][:-5]: parsed(_git(REPO, "show", f"{rev}:{n}"), n)
+    docs = {n.rsplit("/", 1)[-1][:-5]: before_or_none(lambda n=n: parsed(_git(REPO, "show", f"{rev}:{n}"), n),
+                                                      "its assertions are not compared")
             for n in names if n.endswith(".toml")}
+    return {n: doc for n, doc in docs.items() if doc is not None}
 
 
-def reasons(old):
-    """The branch's Gentar-Reason lines, without the label."""
+def reasons(old, names):
+    """{suite or item: its Gentar-Reason line on this branch, without the label}.
+    An item can start with a suite's name ("notes: count" and "notes"): a line
+    is about the longest name it starts with, and about no other."""
     body = _git(REPO, "log", "--format=%B", f"{old}..HEAD")
-    return re.findall(rf"(?m)^{REASON}:[ \t]*(\S.*)$", body)
-
-
-def given(why, name):
-    return any(w.startswith(f"{name}:") and w[len(name) + 1:].strip() for w in why)
+    out = {}
+    for line in re.findall(rf"(?m)^{REASON}:[ \t]*(\S.*)$", body):
+        name = max((n for n in names if line.startswith(f"{n}:")), key=len, default=None)
+        if name and line[len(name) + 1:].strip():
+            out.setdefault(name, line)
+    return out
 
 
 def assertions(doc):
@@ -204,9 +219,8 @@ def gone(old_suites, new_suites, why):
                 left[a] -= 1
             else:
                 lost += 1
-        if lost and given(why, name):
-            said = next(w for w in why if w.startswith(f"{name}:"))
-            print(f"surface: {lost} assertion(s) changed or removed, with the reason  {said}")
+        if lost and name in why:
+            print(f"surface: {lost} assertion(s) changed or removed, with the reason  {why[name]}")
         elif lost:
             out.append(f"{name}: {lost} assertion(s) changed or removed without a reason. If the behaviour "
                        f"was meant to change, say so in a commit message:  {REASON}: {name}: <why>")
@@ -232,8 +246,9 @@ def failed(doc, said):
 
 
 def on_old_code(old, command, names):
-    """What today's command lists on the code before this branch, and {suite:
-    (its dry-run verdict there, the lines under it)}. Today's gentar/
+    """What today's command lists on the code before this branch, {suite: (its
+    dry-run verdict there, the lines under it)}, and the last thing the dry-run
+    said on stderr: why, when it stopped before a verdict. Today's gentar/
     directory, everything else as it was."""
     tmp = Path(tempfile.mkdtemp(prefix="gd-"))
     try:
@@ -258,10 +273,10 @@ def on_old_code(old, command, names):
         r = subprocess.run([sys.executable, str(Path(__file__).with_name("dryrun.py")),
                             *(f"gentar/scenarios/{n}.toml" for n in names)],
                            cwd=tree, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        # name, verdict, everything up to the next verdict: what a command
-        # printed runs over several lines, and not all are indented
+        # name, verdict, everything up to the next verdict
         cut = re.split(r"(?m)^(\S+)\.toml: (.*)$", r.stdout)
-        return there, {n: (v, said) for n, v, said in zip(cut[1::3], cut[2::3], cut[3::3])}
+        return (there, {n: (v, said) for n, v, said in zip(cut[1::3], cut[2::3], cut[3::3])},
+                (r.stderr.strip() or "it said nothing").splitlines()[-1].strip()[:200])
     finally:
         subprocess.run(["chmod", "-R", "u+w", str(tmp)], capture_output=True)   # Go's module cache
         shutil.rmtree(tmp, ignore_errors=True)
@@ -282,28 +297,35 @@ def check():
         for n in names:
             if n not in docs:
                 problems.append(f"{i!r} names the suite {n!r}, which is not in gentar/scenarios/")
+            elif not words(i):
+                problems.append(f"{i!r} has no letter or digit, so no suite can be seen to mention it: "
+                                "print it with a name")
             elif lost := sorted(words(i) - mentioned(docs[n])):
                 problems.append(f"{i!r} names the suite {n!r}, which never mentions {', '.join(lost)}")
 
     old = base()
     if old:
-        why = reasons(old)
         before = at(old, "surface.toml")
-        was_format, now_format = (parsed(t or "", "engine.toml").get("format", 1) for t in (
-            at(old, "engine.toml"), (HERE / "engine.toml").read_text() if (HERE / "engine.toml").exists() else ""))
+        now_pin = parsed((HERE / "engine.toml").read_text() if (HERE / "engine.toml").exists() else "", "engine.toml")
+        was_pin = before_or_none(lambda: parsed(at(old, "engine.toml") or "", "engine.toml"),
+                                 "the scenario format is taken as unchanged")
+        now_format = now_pin.get("format", 1)
+        was_format = now_format if was_pin is None else was_pin.get("format", 1)
+        were = suites_at(old)
+        why = reasons(old, {*docs, *were, *items})
         if now_format <= was_format:          # taking the line out is not a migration
-            were = suites_at(old)
             problems += gone(were, docs, why)
             if n := bench_bound(were, docs):
                 print(f"surface: {n} assertion(s) that were checked here now need a bench or a credential")
         else:
             print("surface: the scenario format changed on this branch, so its assertions are not compared")
         # An item in no list before is new code. Without a list before, nobody knows.
-        known = load(before, "surface.toml before this branch") if before is not None else None
+        known = before_or_none(lambda: load(before), "which items are new is not known, and none is tried on "
+                               "the old code") if before is not None else None
         new = {i: n for i, n in cfg["suites"].items() if known and i in items
                and i not in known["suites"] and i not in known["no_suite"]}
-        there, verdicts = (on_old_code(old, cfg["command"], sorted({n for v in new.values() for n in v if n in docs}))
-                           if new else (set(), {}))
+        there, verdicts, stopped = (on_old_code(old, cfg["command"], sorted({n for v in new.values() for n in v if n in docs}))
+                                    if new else (set(), {}, ""))
         for i in sorted(known["suites"] if known else ()):
             if i not in cfg["suites"]:
                 print(f"surface: {i!r} had a suite and now has none: "
@@ -311,7 +333,22 @@ def check():
         for i, names in sorted(new.items()):
             said = {n: verdicts.get(n, ("no verdict", ""))[0] for n in names if n in docs}
             proven = any(words(i) <= part for n in said if n in verdicts for part in failed(docs[n], verdicts[n][1]))
-            if i in there or proven or given(why, i) or not said:
+            if i in there:
+                # A list that got finer, or one that does not come from the code (kept by hand in
+                # gentar/, or asked of an installed copy). From here they look the same.
+                print(f"surface: {i!r} is not in the list before this branch, and the command prints it on that "
+                      "code too: taken for an old item, so its suite was not tried there")
+                continue
+            if proven or not said:
+                continue
+            if i in why:
+                print(f"surface: {i!r} is new and not shown to be proven, with the reason  {why[i]}")
+                continue
+            if silent := [n for n in said if n not in verdicts]:
+                problems.append(f"{i!r} is new, and the dry-run of {', '.join(silent)} stopped on the code from "
+                                f"before it without a verdict ({stopped}), so nothing shows that the suite can "
+                                "fail. gentar/hooks.py of this branch runs there: let it do without what is new; "
+                                f"or say why in a commit message:  {REASON}: {i}: <why>")
                 continue
             other = [n for n, v in said.items() if "FAIL" in v]
             if other:
@@ -336,7 +373,7 @@ def check():
               f"{', '.join(DEFAULTS)}. New items and changed assertions are not checked. Where a remote has "
               "the default branch:  git remote set-head origin -a", file=sys.stderr)
     for p in problems:
-        print(f"surface: {p}", file=sys.stderr)
+        print(f"surface: problem: {p}", file=sys.stderr)      # the update compares these lines
     print(f"surface: {len(items)} item(s), {len(cfg['suites'])} with a suite, {len(cfg['no_suite'])} with a "
           f"reason: " + (f"{len(problems)} problem(s)" if problems else "clean"))
     return 1 if problems else 0
@@ -351,7 +388,7 @@ def main(argv):
             raise Refuse("gentar/surface.toml is missing: the drift gate is off here (docs/guides/drift-gate.md)")
         return check()
     except Refuse as exc:
-        print(f"surface: {exc}", file=sys.stderr)
+        print(f"surface: refused: {exc}", file=sys.stderr)
         return 2
 
 

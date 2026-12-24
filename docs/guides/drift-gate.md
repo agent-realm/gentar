@@ -55,9 +55,10 @@ The suite must mention every word of the item in what it does or asserts:
 | names the suite ..., which never mentions ... | name the suite that does, or add the assertion |
 | is new, and ... passes on the code from before it | the suite proves nothing about the new item: assert what only the new code does |
 | is new, and ... fails on the code from before it, but no part that fails there mentions it | something else in the suite is new. Use the item in the step or assertion that needs it |
+| is new, and the dry-run of ... stopped on the code from before it without a verdict | `prepare()` or `stage_template()` in this branch's `gentar/hooks.py` needs a file only the new code has. Let it do without; or try the suite on the old code yourself, and give that as the reason |
 | assertion(s) changed or removed without a reason | say in a commit message of the branch why the behaviour changed |
 
-The last three compare a branch with the commit it left the default branch at.
+The last four compare a branch with the commit it left the default branch at.
 In a pull request's CI run that is the base branch. Elsewhere it is the first
 of `origin/HEAD`, `origin/main`, `origin/master`, `main` and `master` that
 exists. With none of them nothing is compared, and the check says so on stderr
@@ -70,12 +71,17 @@ The reason is a line in any commit message of the branch:
 Gentar-Reason: <suite or item>: <why>
 ```
 
-An assertion that moved to another suite is not missing. The check also prints,
+It is about one name: `notes: count: ...` is about the item `notes: count` when
+there is one, and not about the suite `notes`. An assertion that moved to
+another suite is not missing. The check also prints,
 without failing: what each reason covers, an item that lost its suite, and
 assertions that now need a bench or a credential.
 
 ## What it does not see
 
+- That an item is new, when the command prints it on the old code too: a list
+  kept by hand in `gentar/`, or a command that asks an installed copy of the
+  program. The check names each such item and does not try its suite.
 - New behaviour behind a name that is already listed. Make the command print
   finer items where that matters (a store per operating system, say), and read
   [the review report](review-an-adaptation.md).
@@ -88,4 +94,5 @@ assertions that now need a bench or a credential.
   the pull request.
 
 The command and the suites are the pull request's own code. They run where
-`--check` runs, without secrets and without the bench.
+`--check` runs: in CI without secrets, on your machine as you, with your
+shell's environment, and never on the bench.

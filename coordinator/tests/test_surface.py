@@ -112,6 +112,17 @@ class SurfaceTest(unittest.TestCase):
         self.surface('"cmd: run" = "runs"\n"cmd: stop" = "stop"')
         self.fails("names the suite 'stop', which never mentions stop")
 
+    def test_a_suite_must_mention_every_word_in_any_script(self):
+        for item, said, lost in (("account.headers", "account", "headers"), ("sayı.数", "sayı", "数")):
+            with self.subTest(item):
+                self.tool("run", "stop", item)
+                self.suite("both", **{said: "x"})
+                self.surface(f'"cmd: run" = "runs"\n"cmd: stop" = "runs"\n"cmd: {item}" = "both"')
+                self.fails(f"names the suite 'both', which never mentions {lost}")
+        self.tool("run", "stop", "?")
+        self.surface('"cmd: run" = "runs"\n"cmd: stop" = "runs"\n"cmd: ?" = "runs"')
+        self.fails("'cmd: ?' has no letter or digit")
+
     def test_refusals(self):
         for text, needle in (('[suites]\n', "command must be"),
                              ('command = "true"\n', "printed nothing"),
@@ -146,7 +157,26 @@ class SurfaceTest(unittest.TestCase):
         self.pause(run="run-ok")
         self.fails("'cmd: pause' is new, and pauses passes on the code from before it")
         self.commit("why\n\nGentar-Reason: cmd: pause: it was there, unlisted")
+        self.assertIn("'cmd: pause' is new and not shown to be proven, with the reason  "
+                      "cmd: pause: it was there, unlisted", self.clean())
+
+    def test_a_dry_run_that_stops_on_the_old_code_proves_nothing(self):
+        (self.repo / "gentar/hooks.py").write_text(
+            "import shutil\ndef prepare(env):\n    shutil.copy('new-input', env['HOME'])\n")
+        (self.repo / "new-input").write_text("x")
+        self.pause(run="run-ok")
+        self.fails("the dry-run of pauses stopped on the code from before it without a verdict", "new-input")
+        self.commit("why\n\nGentar-Reason: cmd: pause: tried by hand on the old build")
         self.clean()
+
+    def test_every_word_of_a_new_item_must_be_in_the_part_that_fails(self):
+        self.tool("run", "stop", "pause.now")
+        self.suite("pauses", pause="pause-ok")
+        p = self.repo / "gentar/scenarios/pauses.toml"
+        p.write_text(p.read_text().replace('"true"', '"echo now"'))       # mentioned, and passes
+        self.surface('"cmd: run" = "runs"\n"cmd: stop" = "runs"\n"cmd: pause.now" = "pauses"')
+        self.commit("pause.now")
+        self.fails("'cmd: pause.now' is new, and pauses fails on the code from before it, but no part")
 
     def test_a_suite_only_a_bench_can_run_is_said_not_failed(self):
         self.pause(pause="pause-ok")
@@ -200,7 +230,25 @@ class SurfaceTest(unittest.TestCase):
         git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         self.surface('"cmd: run" = "runs"\n"cmd: stop" = "runs"')
         self.commit("finer")
-        self.clean()
+        self.assertIn("'cmd: stop' is not in the list before this branch, and the command prints it on that code "
+                      "too: taken for an old item", self.clean())
+
+    def test_a_branch_that_repairs_a_broken_file_can_pass(self):
+        for name, broken, said in (
+                ("scenarios/runs.toml", "[scenario", "its assertions are not compared"),
+                ("surface.toml", "extra = 1", "which items are new is not known"),
+                ("engine.toml", "ref =", "the scenario format is taken as unchanged")):
+            with self.subTest(name):
+                p = self.repo / "gentar" / name
+                good = p.read_text() if p.exists() else ""
+                p.write_text(broken)
+                self.commit("broken")
+                git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+                p.write_text(good)
+                self.commit("repaired")
+                out = self.clean()
+                self.assertIn("surface: before this branch, ", out)
+                self.assertIn(said, out)
 
     def test_an_item_that_loses_its_suite_is_said(self):
         self.surface('"cmd: run" = "runs"', '"cmd: stop" = "x"')
@@ -242,6 +290,25 @@ class SurfaceTest(unittest.TestCase):
         self.suite("runs", run="run-ok", stop="")
         self.commit("edit\n\nGentar-Reason: runs: stop is silent now")
         self.assertIn("1 assertion(s) changed or removed, with the reason  runs: stop is silent now", self.clean())
+
+    def test_a_reason_is_about_one_name_only(self):
+        # "runs" is a suite, and "runs: stop" an item that starts with its name
+        self.surface('"runs: run" = "runs"\n"runs: stop" = "runs"', command="sh tool list | sed s/cmd/runs/")
+        self.commit("renamed")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.suite("runs", run="run-ok", stop="")
+        self.commit("edit\n\nGentar-Reason: runs: stop: about the item")
+        self.fails("runs: 1 assertion(s) changed or removed without a reason")
+        self.commit("why\n\nGentar-Reason: runs: it is silent now")
+        self.clean()
+
+    def test_an_assertion_two_suites_hold_is_counted_twice(self):
+        self.suite("other", run="run-ok")
+        self.commit("the same assertion again")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.suite("other")
+        self.commit("edit")
+        self.fails("1 assertion(s) changed or removed without a reason")
 
     def test_a_moved_assertion_is_still_there(self):
         self.suite("runs", run="run-ok")

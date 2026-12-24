@@ -531,8 +531,8 @@ def run_check(root, sha, tmp, label):
         m = VERDICT.match(line)
         if m:
             verdicts[m.group(1)] = m.group(2)
-        elif line.startswith("check: ") and line not in ("check: clean",
-                                                         "check: FAILED (see above)"):
+        elif line.startswith(("surface: problem: ", "surface: refused: ")) or (
+                line.startswith("check: ") and line not in ("check: clean", "check: FAILED (see above)")):
             problems.add(line)
     return {"rc": p.returncode, "verdicts": verdicts, "problems": problems, "out": out}
 
