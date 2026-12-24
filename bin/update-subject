@@ -211,7 +211,7 @@ def edited_files(repo, head, base_sha, files, allowed):
     dirty |= set((git(repo, "ls-files", "--others", "--", *names) or "").splitlines())
     refused, kept = [], []
     if PIN_FILE in dirty:
-        refused.append(f"{PIN_FILE}: has uncommitted changes")
+        refused.append(f"{PIN_FILE}{UNCOMMITTED}")
     for mine, theirs in files.items():
         if mine in dirty:
             refused.append(f"{mine}{UNCOMMITTED}")

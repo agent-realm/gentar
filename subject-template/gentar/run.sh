@@ -37,6 +37,8 @@ case "$ref" in
   '') refuse "gentar/engine.toml names no ref" ;;
   -*|*[!A-Za-z0-9._/-]*) refuse "bad ref: $ref" ;;
 esac
+# More than a format check: $commit becomes a directory name under .engine
+# that is moved and removed. "../scenarios" there would be the repository's.
 case "$commit" in *[!0-9a-f]*) refuse "gentar/engine.toml: commit is not a commit id" ;; esac
 case ${#commit} in 0|40|64) ;; *) refuse "gentar/engine.toml: commit is a short id (${#commit} characters): write the full one" ;; esac
 [ "$ref" = "$pinned" ] || commit=""      # another gentar was asked for
@@ -49,7 +51,7 @@ if [ -n "${GENTAR_CLONE_SSH_KEY:-}" ]; then
 fi
 
 cache=$HERE/.engine
-whole() {                     # gentar at commit $1 is here, and as it was fetched
+whole() {                     # gentar at commit $1 is here, and none of its files was changed
   [ -f "$cache/$1/kit/run.sh" ] \
     && [ "$(git -C "$cache/$1" rev-parse -q --verify HEAD 2>/dev/null)" = "$1" ] \
     && git -C "$cache/$1" diff --no-ext-diff --quiet HEAD 2>/dev/null
@@ -79,11 +81,14 @@ if [ -z "$commit" ] || ! whole "$commit"; then
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  git init -q "$tmp"
+  GIT_DEFAULT_HASH=sha1 git init -q "$tmp"       # gentar's, whatever this machine's default is
   if ! git -C "$tmp" fetch -q --depth 1 "$url" "$ref"; then
     # A fork's pull request gets no secrets, so a PRIVATE gentar cannot be
-    # fetched there: said, never a silent pass.
-    if [ "${GENTAR_FORK_PR:-false}" = true ]; then
+    # fetched there: said, never a silent pass. Only when gentar itself cannot
+    # be read: a ref that a readable gentar does not have is refused like any
+    # other, or one edited line of engine.toml would switch every check off.
+    if [ "${GENTAR_FORK_PR:-false}" = true ] \
+       && ! GIT_TERMINAL_PROMPT=0 git ls-remote -q "$url" HEAD >/dev/null 2>&1; then
       case "${1:-}" in --check|--plan)
         echo "::notice::gentar SKIPPED: it could not be fetched from a fork's pull request (no secrets reach forks); a maintainer's run checks it"
         [ "$1" = --check ] || [ -z "${GITHUB_OUTPUT:-}" ] || printf 'checks=false\nbench=none\n' >> "$GITHUB_OUTPUT"
@@ -98,7 +103,7 @@ if [ -z "$commit" ] || ! whole "$commit"; then
   [ -z "$commit" ] || [ "$got" = "$commit" ] \
     || refuse "$ref is now commit $got, and gentar/engine.toml pins $commit. A release does not move: find out why before you change the pin"
   commit=$got
-  git -C "$tmp" checkout -q --detach "$commit"
+  git -C "$tmp" -c core.autocrlf=false checkout -q --detach "$commit"    # run.sh with CRLF does not start
   [ -f "$tmp/kit/run.sh" ] \
     || refuse "gentar $ref is older than this layout (gentar's code outside the repository) and cannot run here. Name a newer release: ref and commit in gentar/engine.toml"
   # A finished fetch gets its name in one step. When another first run got there

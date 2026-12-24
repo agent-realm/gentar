@@ -222,6 +222,14 @@ class StarterTest(unittest.TestCase):
         self.refused("commit is a short id (7 characters): write the full one", "--dryrun")
         self.pin("v0.90.0", self.first)
         self.refused("a short commit id cannot be fetched", "--dryrun", GENTAR_REF=self.first[:7])
+        # The commit names a directory that is moved and removed: never one outside .engine.
+        self.pin("v0.90.0", "../scenarios")
+        self.refused("commit is not a commit id", "--dryrun")
+        self.assertTrue((self.repo / "gentar/scenarios/first.toml").exists())
+        self.pin("v0.90.0", self.first)
+        blob = git(self.engine, "hash-object", "-w", "kit/run.sh")
+        git(self.engine, "tag", "a-file", blob)
+        self.refused("a-file is not a commit", "--dryrun", GENTAR_REF="a-file")
         shutil.rmtree(self.engine / "kit")
         self.release("v0.89.0")
         self.refused("older than this layout", "--dryrun", GENTAR_REF="v0.89.0")
@@ -263,6 +271,18 @@ class StarterTest(unittest.TestCase):
         self.ok(self.run_it("--plan", GITHUB_OUTPUT=str(out), **env))
         self.assertEqual(out.read_text(), "checks=false\nbench=none\n")
         self.refused("cannot fetch", "--dryrun", **env)
+        # A gentar that can be read and has no such ref is no skip: one edited line
+        # of engine.toml in a fork's pull request would turn every check green.
+        self.refused("cannot fetch v9.9.9", "--check", GENTAR_FORK_PR="true", GENTAR_REF="v9.9.9")
+        self.refused("cannot fetch v9.9.9", "--plan", GENTAR_FORK_PR="true", GENTAR_REF="v9.9.9")
+
+    def test_this_machines_git_settings_do_not_change_what_is_fetched(self):
+        cfg = self.tmp / "gitconfig"
+        cfg.write_text("[core]\n\tautocrlf = true\n[init]\n\tdefaultObjectFormat = sha256\n")
+        r = self.ok(self.run_it("--dryrun", GIT_CONFIG_GLOBAL=str(cfg), GIT_DEFAULT_HASH="sha256"))
+        self.assertIn("first.toml: ALL PASS", r.stdout)
+        kit = self.repo / "gentar/.engine" / self.first / "kit/run.sh"
+        self.assertNotIn(b"\r\n", kit.read_bytes())
 
     def test_the_docs_lines_name_the_setting_they_come_from(self):
         (self.repo / "gentar/policy.toml").write_text("[phase1]\nfloor = []\n[check]\ndocs = true\n")

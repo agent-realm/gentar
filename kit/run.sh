@@ -870,7 +870,7 @@ if [ -n "$WANT" ] && [ "$sha" != "$WANT" ]; then
     || { echo "$REF is commit $sha at $CLONE_URL, not $WANT, which this run started with" >&2; exit 2; }
   sha=$WANT
 fi
-git -C "$ARENA" checkout -q --detach "$sha"
+git -C "$ARENA" -c core.autocrlf=false checkout -q --detach "$sha"   # as committed: these files run on a bench
 cd "$ARENA"
 [ -f .env ] || cp .env.example .env
 

@@ -170,6 +170,22 @@ class UpdateTest(unittest.TestCase):
         r = self.update()
         self.assertEqual((r.returncode, "nothing to change" in r.stdout), (0, True), r.stderr)
 
+    def test_an_update_to_a_branch_pins_its_commit_not_its_name(self):
+        # A branch moves: pinned by name, every later run would stop at "is now commit".
+        r = self.update("main", "--write", "--no-check")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        tip = git(self.engine, "rev-parse", "main")
+        self.assertIn(f'\nref = "{tip}"\ncommit = "{tip}"\n',
+                      self.on("gentar/update-main", "gentar/engine.toml").decode())
+
+    def test_an_uncommitted_pin_is_refused(self):
+        pin = self.repo / "gentar/engine.toml"
+        pin.write_text(pin.read_text().replace("# ours", "# ours, edited"))
+        self.refused("gentar/engine.toml: has uncommitted changes", "--write")
+        said = self.update("--write").stderr           # the pin is the repository's own:
+        self.assertIn("Commit or undo the uncommitted changes", said)
+        self.assertNotIn("copy back", said)            # there is no gentar copy to put back
+
     def test_an_adopter_without_the_command_is_updated_from_a_checkout(self):
         r = self.update("--to", "v0.91.0", "--write", script=self.engine / "bin/update-subject")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -237,7 +253,7 @@ class UpdateTest(unittest.TestCase):
     def test_a_file_the_kit_gains_does_not_replace_one_of_yours(self):
         (self.repo / "gentar/extra.sh").write_text("#!/bin/sh\n# ours\n")
         self.save("our own extra.sh")
-        plan = self.kit("plan.py")
+        plan = self.engine / "kit/plan.py"
         plan.write_text(plan.read_text().replace(
             "KIT_FILES = {", 'KIT_FILES = {\n    "gentar/extra.sh": "subject-template/gentar/extra.sh",', 1))
         self.kit("extra.sh").write_text("#!/bin/sh\n")
@@ -421,8 +437,8 @@ class UpdateTest(unittest.TestCase):
         self.migration_refused("touches main.go", "    (root / 'main.go').write_text('x')\n")
 
     def test_a_migration_may_not_rewrite_a_kit_file(self):
-        self.migration_refused("touches gentar/plan.py, which is not its to change",
-                               "    (root / 'gentar/plan.py').write_text('x')\n")
+        self.migration_refused("touches gentar/release-gate.sh, which is not its to change",
+                               "    (root / 'gentar/release-gate.sh').write_text('x')\n")
 
     def test_a_migration_may_not_change_a_values_type_unsaid(self):
         suite = self.repo / "gentar/scenarios/first.toml"
