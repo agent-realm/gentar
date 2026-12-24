@@ -601,12 +601,29 @@ def update(args, tmp):
                      + (f"\nPut gentar {base_ref}'s copy back and move the change to hooks.py or "
                         "policy.toml, or name the file in [check] allow_drift to keep it."
                         if len(dirty) < len(refused) else ""))
+    # A file the kit gains may not land on one this repository wrote under that name.
+    taken = sorted(m for m, theirs in target["files"].items()
+                   if m not in base["files"] and (has := blob(repo, head, m))
+                   and has != blob(ENGINE, target_sha, theirs))
+    if taken:
+        raise Refuse(f"gentar {target_ref} has files of its own under names this repository already "
+                     "uses, so nothing was updated:\n" + "\n".join(f"  {m}" for m in taken)
+                     + "\nRename yours, then run the update again.")
     branch = args.branch or f"gentar/update-{target_ref.replace('/', '-')}"
     if args.write:
         if git(repo, "check-ref-format", "--branch", branch, ok=True) is None:
             raise Refuse(f"bad branch name: {branch!r}")
         if git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}", ok=True):
             raise Refuse(f"branch {branch} already exists; delete it or pass --branch <name>")
+        # git keeps a branch as a file: gentar/update-x cannot exist beside a branch named gentar
+        parts = branch.split("/")
+        for held in ("/".join(parts[:i]) for i in range(1, len(parts))):
+            if git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{held}", ok=True):
+                raise Refuse(f"a branch named {held} exists, so {branch} cannot be made beside it; "
+                             "pass --branch <name>")
+        if git(repo, "for-each-ref", "--count=1", f"refs/heads/{branch}/", ok=True):
+            raise Refuse(f"branches under {branch}/ exist, so {branch} cannot be made; "
+                         "pass --branch <name>")
 
     print(f"gentar {base_ref} -> {target_ref} ({target_sha[:12]}), scenario format "
           + (f"{want}, unchanged" if want == me["format"] else f"{me['format']} -> {want}"))
@@ -668,9 +685,11 @@ def update(args, tmp):
         print("read before merging:")
         for n in notes:
             print(f"  {n}")
-    left = git(new, "grep", "-n", "-F", base_ref, "HEAD", "--", "gentar", ok=True) or ""
+    # Under gentar/, and anywhere else a line names gentar with it (a README, a Makefile).
+    left = git(new, "grep", "-n", "-I", "-F", base_ref, "HEAD", "--", ".", ok=True) or ""
     left = [x.split(":", 1)[1] for x in left.splitlines()
-            if x.split(":", 2)[1] not in target["files"]]
+            if x.split(":", 2)[1] not in target["files"]
+            and (x.split(":", 2)[1].startswith("gentar/") or "gentar" in x.lower())]
     if left and base_ref != target_ref:
         print(f"your own files that still say {base_ref} (yours to edit):")
         for x in left[:10]:

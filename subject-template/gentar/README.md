@@ -500,7 +500,11 @@ each looking up ONE declared name (`secrets[<name>]`), so it receives those
 secrets and no others. `run.sh` takes them out of the slots before it does
 anything else, and passes a name only to the coordinator of a suite that
 declares it, taking it back when that suite ends; a routed name you set by
-hand, with no slot, goes the same one way. Values are scrubbed from the
+hand, with no slot, goes the same one way. That is the arena. What needs no
+bench (`--check`, the dry-run, `--update`'s comparison) runs your suites'
+shell lines on this machine as you, with your shell's environment: a name
+you exported by hand is visible to every suite there. A slot never is.
+Values are scrubbed from the
 reports and spans like any credential, in `pass_env` too, and are never
 printed: `gentar/run.sh --route` shows the names, whether each arrived, and
 which suites ask for it. Names the kit wires itself (`BENCH_SSH_KEY`,

@@ -140,6 +140,13 @@ class UpdateTest(unittest.TestCase):
         self.assertIn("gentar/README.md:1:ours; pinned at v0.90.0", r.stdout)
         self.assertUntouched(before)
 
+    def test_a_line_that_names_gentar_with_the_old_version_is_listed_wherever_it_is(self):
+        (self.repo / "README.md").write_text("# ours\ntested with gentar v0.90.0\nour own v0.90.0\n")
+        self.save("readme")
+        said = self.update().stdout
+        self.assertIn("README.md:2:tested with gentar v0.90.0", said)
+        self.assertNotIn("our own v0.90.0", said)          # another program's version
+
     def test_write_makes_one_commit_and_leaves_the_working_files(self):
         head, before = git(self.repo, "rev-parse", "HEAD"), self.state()
         r = self.update("--write")
@@ -218,6 +225,24 @@ class UpdateTest(unittest.TestCase):
         self.refused("bad ref", "a;b")
         git(self.repo, "branch", "gentar/update-v0.91.0")
         self.refused("already exists", "--write")
+        git(self.repo, "branch", "-D", "gentar/update-v0.91.0")
+        git(self.repo, "branch", "gentar")        # said before the checks run, not after
+        self.refused("a branch named gentar exists, so gentar/update-v0.91.0 cannot be made", "--write")
+        git(self.repo, "branch", "-m", "gentar", "mine/x")
+        self.refused("branches under mine/ exist", "--write", "--branch", "mine")
+
+    def test_a_file_the_kit_gains_does_not_replace_one_of_yours(self):
+        (self.repo / "gentar/extra.sh").write_text("#!/bin/sh\n# ours\n")
+        self.save("our own extra.sh")
+        plan = self.kit("plan.py")
+        plan.write_text(plan.read_text().replace(
+            "KIT_FILES = {", 'KIT_FILES = {\n    "gentar/extra.sh": "subject-template/gentar/extra.sh",', 1))
+        self.kit("extra.sh").write_text("#!/bin/sh\n")
+        self.publish("v0.93.0")
+        self.refused("gentar/extra.sh\nRename yours", "--write", "--no-check")
+        (self.repo / "gentar/extra.sh").write_text("#!/bin/sh\n")     # the same file is no clash
+        self.save("the kit's, by chance")
+        self.assertEqual(self.update("--write", "--no-check").returncode, 0)
 
     def test_a_ref_with_no_updater_says_what_to_run(self):
         (self.engine / "bin/update-subject").unlink()
@@ -327,6 +352,18 @@ class UpdateTest(unittest.TestCase):
         self.save("code")
         self.migration_refused("touches main.go", "    (root / 'main.go').write_text('x')\n")
 
+    def test_a_migration_may_not_rewrite_a_kit_file(self):
+        self.migration_refused("touches gentar/plan.py, which is not its to change",
+                               "    (root / 'gentar/plan.py').write_text('x')\n")
+
+    def test_a_migration_may_not_change_a_values_type_unsaid(self):
+        suite = self.repo / "gentar/scenarios/first.toml"
+        suite.write_text(suite.read_text() + "\n[extra]\nretries = 1\n")
+        self.save("a number")
+        # python holds 1 and True equal: the documents are compared with their types
+        self.migration_refused("changes what gentar/scenarios/first.toml says without declaring it",
+                               "    s.write_text(t.replace('retries = 1', 'retries = true'))\n")
+
     def test_a_migration_may_not_remove_a_file(self):
         self.migration_refused("removes gentar/hooks.py",
                                "    (root / 'gentar/hooks.py').unlink(missing_ok=True)\n")
@@ -423,6 +460,10 @@ class UpdateTest(unittest.TestCase):
         self.assertTrue(worse(ran("3 FAILURES"), ran("FAILURE (does not parse: x)")))
         self.assertEqual(worse(ran("3 FAILURES"), ran("3 FAILURES")), [])
         self.assertEqual(worse(ran("3 FAILURES"), ran("UNVERIFIED (x)", 0)), [])
+        # nor does a check that was already red hide a new problem of its own
+        was, now = ran("ALL PASS"), ran("ALL PASS")
+        was["problems"], now["problems"] = {"check: a"}, {"check: a", "check: b"}
+        self.assertEqual(worse(was, now), ["check: b"])
 
     def test_comments_are_found_where_toml_has_them(self):
         mod = self.module()

@@ -283,6 +283,14 @@ def sealed_path(home: str, hidden: set) -> str:
         out.append(str(shim))
     return os.pathsep.join(out)
 
+def _inset(text: str, limit: int) -> str:
+    """Text shown under a verdict, every line of it indented. Only a verdict
+    and the parts that failed start a line: what reads this output (the
+    update's comparison, the drift gate) must not take a line a command
+    printed for one of them."""
+    return text.strip()[:limit].replace("\n", "\n    ")
+
+
 def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
     # A suite that does not parse is a failure of that suite, reported, and
     # the sweep goes on: a traceback here ended the whole sweep, and every
@@ -307,7 +315,7 @@ def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
         r = sh(step)
         if r.returncode:
             fails += 1
-            log.append(f"  step {i} EXIT {r.returncode}\n    {step[:160]}\n    {(r.stderr or r.stdout).strip()[:300]}")
+            log.append(f"  step {i} EXIT {r.returncode}\n    {_inset(step, 160)}\n    {_inset(r.stderr or r.stdout, 300)}")
 
     unreplayed: list[str] = []
     judged_turns = any(isinstance(t, dict) and "judge" in t for t in sc.turns)
@@ -372,7 +380,7 @@ def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
         if not ok:
             fails += 1
             want = f"  (wanted {c['contains']!r})" if "contains" in c else ""
-            log.append(f"  verify {i} FAIL{want}\n    {c['command'][:180]}\n    {(r.stdout + r.stderr).strip()[:300] or '(no output)'}")
+            log.append(f"  verify {i} FAIL{want}\n    {_inset(c['command'], 180)}\n    {_inset(r.stdout + r.stderr, 300) or '(no output)'}")
 
     if getattr(sc, "self_report", False):
         # [verify] self_report: the bench's OTLP span must reach the arena's
