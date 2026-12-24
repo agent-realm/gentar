@@ -217,9 +217,16 @@ class StarterTest(unittest.TestCase):
     def test_refusals(self):
         self.refused("cannot fetch v9.9.9", "--dryrun", GENTAR_REF="v9.9.9")
         self.refused("bad ref", "--dryrun", GENTAR_REF="--upload-pack=x")
+        # What `git log --oneline` prints is not the pin: said, not taken for a moved release.
+        self.pin("v0.90.0", self.first[:7])
+        self.refused("commit is a short id (7 characters): write the full one", "--dryrun")
+        self.pin("v0.90.0", self.first)
+        self.refused("a short commit id cannot be fetched", "--dryrun", GENTAR_REF=self.first[:7])
         shutil.rmtree(self.engine / "kit")
         self.release("v0.89.0")
         self.refused("older than this layout", "--dryrun", GENTAR_REF="v0.89.0")
+        self.refused("Name a newer release: ref and commit in gentar/engine.toml", "--dryrun",
+                     GENTAR_REF="v0.89.0")
         self.pin("", "")
         self.refused("names no ref", "--dryrun")
         (self.repo / "gentar/engine.toml").unlink()
@@ -256,6 +263,28 @@ class StarterTest(unittest.TestCase):
         self.ok(self.run_it("--plan", GITHUB_OUTPUT=str(out), **env))
         self.assertEqual(out.read_text(), "checks=false\nbench=none\n")
         self.refused("cannot fetch", "--dryrun", **env)
+
+    def test_the_docs_lines_name_the_setting_they_come_from(self):
+        (self.repo / "gentar/policy.toml").write_text("[phase1]\nfloor = []\n[check]\ndocs = true\n")
+        r = self.run_it("--check")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        said = r.stdout + r.stderr
+        self.assertIn("docs: AGENTS.md: missing", said)
+        self.assertIn("on by [check] docs = true in gentar/policy.toml", said)
+        (self.repo / "gentar/policy.toml").write_text("[phase1]\nfloor = []\n")
+        self.assertNotIn("[check] docs", self.run_it("--check").stdout)
+
+    def test_help_and_a_mistyped_option_start_nothing(self):
+        r = self.ok(self.run_it("--help"))
+        self.assertIn("usage: gentar/run.sh <scenario>", r.stdout)
+        for wrong in ("--updat", "-x"):         # taken for a scenario's name, it started a real run
+            with self.subTest(wrong):
+                r = self.run_it(wrong)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn(f"unknown option: {wrong}", r.stderr)
+                self.assertIn("usage: gentar/run.sh <scenario>", r.stderr)
+        self.assertFalse((self.repo / "gentar/.arena").exists())
+        self.assertFalse((self.repo / "gentar/.engine/last-run").exists())
 
     def test_the_forwarders_reach_their_programs(self):
         r = self.run_it("nope", script="release-gate.sh")

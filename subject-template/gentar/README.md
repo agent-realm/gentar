@@ -348,10 +348,11 @@ three levels of quoting deep, and the arena was the only thing that ever ran
 it: one missing quote cost a bench VM and several minutes to find. This finds
 it before the push.
 
-It needs a checkout of the engine for its scenario parser — the one
-`gentar/run.sh --stage-engine` makes, so a suite is validated by the
-same engine version that will run it. `GENTAR_ENGINE=/path/to/gentar/coordinator`
-points it at an existing checkout instead.
+It reads a suite with the scenario parser of the gentar that
+`gentar/engine.toml` pins, the one `run.sh` fetched, so a suite is validated
+by the same engine version that will run it. It needs no `--stage-engine`
+first. `GENTAR_ENGINE=/path/to/gentar/coordinator` points it at another
+checkout instead.
 
 The layout mirrors a bench: your checkout is staged into `WORKSPACE_DIR`,
 which sits *under* `HOME` rather than being it, and steps run with the

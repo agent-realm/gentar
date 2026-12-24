@@ -79,6 +79,22 @@ HERE=${GENTAR_ADOPTION:-$KIT}                # <repo>/gentar
 REPO=$(dirname "$HERE")
 export GENTAR_ADOPTION=$HERE
 
+usage() {
+  cat <<'EOF'
+usage: gentar/run.sh <scenario> [more scenarios...]    run those suites on a bench
+       gentar/run.sh --sweep                            every suite this environment can run
+       gentar/run.sh --check                            lint, and dry-run every suite: no bench, no Docker
+       gentar/run.sh --dryrun [<file>...]               dry-run suites here, in about a second
+       gentar/run.sh --plan                             what this CI event should run
+       gentar/run.sh --review [--since <ref>]           report what the repository gained that no suite mentions
+       gentar/run.sh --update [<ref>] [--write]         move to another gentar release
+       gentar/run.sh --route                            which routed secrets arrived (names only)
+       gentar/run.sh --stage-engine                     fetch the engine and stop
+       gentar/run.sh --down                             tear this subject's arena down
+       gentar/run.sh --release-gate ... | --mirror ...  (each prints its own usage)
+EOF
+}
+
 STAGE_ONLY=0
 REVIEW_ONLY=0
 REVIEW_SINCE=""
@@ -105,12 +121,16 @@ case "${1:-}" in
   --dryrun)       shift; exec python3 "$KIT/dryrun.py" "$@" ;;
   --release-gate) shift; exec "$KIT/release-gate.sh" "$@" ;;
   --mirror)       shift; exec "$KIT/mirror.sh" "$@" ;;
+  --help|-h)      usage; exit 0 ;;
+  # Anything else that starts with a dash is a mistyped option. Taken for a
+  # scenario's name it would start a real run: build an image, ask for a bench.
+  -*)             echo "gentar/run.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
 esac
 
 if [ "$STAGE_ONLY$REVIEW_ONLY$DOWN_ONLY$SWEEP$CHECK_ONLY$ROUTE_ONLY$UPDATE_ONLY" = 0000000 ]; then
   # A usage error is a refusal: exit 2. (`${1:?…}` exits 1 or 127.)
   if [ $# -lt 1 ]; then
-    echo "usage: gentar/run.sh [--stage-engine|--review [--since <ref>]|--sweep|--down|--check|--route|--update [<ref>] [--write]|--dryrun [<file>...]|--plan] <scenario> [more scenarios...]" >&2
+    usage >&2
     exit 2
   fi
   SCENARIO=$1
@@ -838,7 +858,7 @@ fi
 # "GENTAR_REF not found", for a tag that exists. The fork's tag is what
 # was asked for.
 if ! git -C "$ARENA" fetch -q --force --tags origin "$REF"; then
-  echo "GENTAR_REF $REF not found in $CLONE_URL" >&2; exit 2
+  echo "cannot fetch gentar $REF from $CLONE_URL: it is unreachable, or has no such ref. --dryrun and --plan need no network once gentar is here" >&2; exit 2
 fi
 sha=$(git -C "$ARENA" rev-parse -q --verify FETCH_HEAD^{commit}) || {
   echo "GENTAR_REF $REF not resolvable in $CLONE_URL" >&2; exit 2

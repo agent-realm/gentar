@@ -61,6 +61,9 @@ Adopters pin a release tag, not a branch.
   restart under a newer one on PATH, and the names they tried ended at `python3.14`. They now try
   `python3.19` down to `python3.11`. Kit files: `gentar/plan.py`, `gentar/dryrun.py`, and
   `route.py` in an arena mirror.
+- **A mistyped option no longer starts a run.** `gentar/run.sh --updat` was taken for a scenario's
+  name: it staged the repository and began building the coordinator image before anything failed.
+  An option the kit does not know is now refused (exit 2) with the usage, and `--help` prints it.
 
 ### Changed
 - **`bin/bench-host-provision` claims the account's arena lock root.** On

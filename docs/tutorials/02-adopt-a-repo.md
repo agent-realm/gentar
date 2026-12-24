@@ -18,7 +18,9 @@ to put to the pilot.
 
 ## 1. Copy the starter
 
-From a checkout of this repository:
+From a checkout of gentar **at its newest release tag** (`git checkout v…`),
+not at `main`: the starter names the release it was made for, and `main`
+between two releases can be ahead of it.
 
 ```bash
 cp -R subject-template/gentar /path/to/your-repo/gentar
@@ -63,8 +65,13 @@ placeholders, so edit it before the next step. On the bench host itself,
 `GENTAR_BENCH_HOST=local` replaces the host, the user and the key.
 
 Then run `gentar/run.sh --check`. It names the one line still missing from
-`gentar/engine.toml`, `commit = "..."`: write it. With it, a release tag that
-is ever moved is refused instead of followed.
+`gentar/engine.toml`, `commit = "..."`: write it, the full id. With it, a
+release tag that is ever moved is refused instead of followed.
+
+`--check` also holds your repository to a documentation standard: a README,
+`docs/tutorials/`, `docs/guides/`, `examples/` and an `AGENTS.md`. Each
+missing one is a `check: docs:` line. If your repository is not there yet,
+set `docs = false` under `[check]` in `gentar/policy.toml`.
 
 ## 4. Dry-run
 
@@ -93,7 +100,8 @@ suite's name is its file name), then replace two things:
 
 - `[oracle].steps`: what your repo does, as shell lines run in the bench.
   State decisions (which channel, which mode, which flags), not
-  keystrokes.
+  keystrokes. Your checkout is copied to `$WORKSPACE_DIR`, and the steps
+  start there.
 - `[[verify.files]]` / `[[verify.commands]]`: what must be true
   afterwards, read from reality.
 

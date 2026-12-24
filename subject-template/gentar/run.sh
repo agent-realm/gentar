@@ -38,6 +38,7 @@ case "$ref" in
   -*|*[!A-Za-z0-9._/-]*) refuse "bad ref: $ref" ;;
 esac
 case "$commit" in *[!0-9a-f]*) refuse "gentar/engine.toml: commit is not a commit id" ;; esac
+case ${#commit} in 0|40|64) ;; *) refuse "gentar/engine.toml: commit is a short id (${#commit} characters): write the full one" ;; esac
 [ "$ref" = "$pinned" ] || commit=""      # another gentar was asked for
 
 if [ -n "${GENTAR_REPO_URL:-}" ]; then url=$GENTAR_REPO_URL
@@ -89,7 +90,9 @@ if [ -z "$commit" ] || ! whole "$commit"; then
         exit 0 ;;
       esac
     fi
-    refuse "cannot fetch $ref from $url"
+    short=""                 # a short commit id looks like a ref and is none
+    case "$ref" in *[!0-9a-f]*) ;; *) [ ${#ref} -ge 40 ] || short=" (a short commit id cannot be fetched: give the full one, a tag or a branch)" ;; esac
+    refuse "cannot fetch $ref from $url$short"
   fi
   got=$(git -C "$tmp" rev-parse -q --verify 'FETCH_HEAD^{commit}') || refuse "$ref is not a commit"
   [ -z "$commit" ] || [ "$got" = "$commit" ] \
@@ -97,7 +100,7 @@ if [ -z "$commit" ] || ! whole "$commit"; then
   commit=$got
   git -C "$tmp" checkout -q --detach "$commit"
   [ -f "$tmp/kit/run.sh" ] \
-    || refuse "gentar $ref is older than this layout (gentar's code outside the repository) and cannot run here"
+    || refuse "gentar $ref is older than this layout (gentar's code outside the repository) and cannot run here. Name a newer release: ref and commit in gentar/engine.toml"
   # A finished fetch gets its name in one step. When another first run got there
   # before it, mv puts this one inside the other: that copy is dropped.
   if ! whole "$commit"; then

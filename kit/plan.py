@@ -854,7 +854,11 @@ def lint(policy, engine_root):
                             f"in `credentials` or `pass_env`, so it would reach nothing")
     # 5. the docs standard, when the policy opts in ([check] docs = true).
     if policy and policy["check"]["docs"]:
-        problems += [f"docs: {p}" for p in docs_problems(HERE.parent)]
+        found = docs_problems(HERE.parent)
+        problems += [f"docs: {p}" for p in found]
+        if found:
+            print("note: the docs: lines are the documentation standard, on by [check] docs = true "
+                  "in gentar/policy.toml; false there switches it off")
     # 6. the PR invariant rests on the kit's workflow; say so when it cannot.
     wf = ".github/workflows/gentar-arena.yml"
     if wf in allowed:
