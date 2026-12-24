@@ -42,6 +42,10 @@ Kit files changed: `run.sh`, `plan.py`, `dryrun.py`.
 - **The dry-run removes its scratch homes when they hold read-only directories.** Go's module
   cache is made of them, and each such home stayed in the temp directory without a word. One that
   still cannot be removed is named.
+- **The kit's programs find a python newer than 3.14.** Where `python3` is older than 3.11 they
+  restart under a newer one on PATH, and the names they tried ended at `python3.14`. They now try
+  `python3.19` down to `python3.11`. Kit files: `gentar/plan.py`, `gentar/dryrun.py`, and
+  `route.py` in an arena mirror.
 
 ### Changed
 - **`bin/bench-host-provision` claims the account's arena lock root.** On

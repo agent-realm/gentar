@@ -193,8 +193,14 @@ class UpdateTest(unittest.TestCase):
         plan = self.repo / "gentar/plan.py"
         plan.write_text(plan.read_text() + "# mine\n")
         self.refused("gentar/plan.py: has uncommitted changes", "--write")
+        said = self.update("--write").stderr          # each kind with the advice that fits it
+        self.assertIn("Commit or undo the uncommitted changes", said)
+        self.assertNotIn("copy back", said)
         self.save("edit")
         self.refused("gentar/plan.py: edited here", "--write")
+        said = self.update("--write").stderr
+        self.assertIn("copy back", said)
+        self.assertNotIn("Commit or undo", said)
 
     def test_a_declared_edit_is_kept(self):
         gate = self.repo / "gentar/release-gate.sh"
@@ -470,6 +476,45 @@ class UpdateTest(unittest.TestCase):
         r = self.update("--write", "--no-check")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return "gentar/update-v0.91.0"
+
+
+
+def old_python():
+    """An interpreter older than 3.11 on this machine, or None (CI has none)."""
+    for name in ("python3.10", "python3.9", "/usr/bin/python3"):
+        path = shutil.which(name)
+        if path and subprocess.run([path, "-c", "import sys; sys.exit(sys.version_info >= (3, 11))"],
+                                   capture_output=True).returncode == 0:
+            return path
+    return None
+
+
+@unittest.skipUnless(HAVE and sys.version_info >= (3, 11) and old_python(),
+                     "needs a checkout, and a python older than 3.11 beside this one")
+class OldPythonTest(unittest.TestCase):
+    """`python3` is often an old one (3.9 on macOS) with a newer one beside it:
+    the kit's programs restart under the newer one, and so must the update."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def help_under(self, path):
+        return subprocess.run([old_python(), str(ROOT / "bin" / "update-subject"), "--help"],
+                              env={"PATH": path}, capture_output=True, text=True)
+
+    def test_it_restarts_under_a_newer_python_on_PATH(self):
+        os.symlink(sys.executable, self.tmp / "python3.19")      # the newest name it looks for
+        r = self.help_under(str(self.tmp))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("--write", r.stdout)
+
+    def test_alone_it_says_which_python_it_is_and_what_to_install(self):
+        if subprocess.run([old_python(), "-c", "import tomli"], capture_output=True).returncode == 0:
+            self.skipTest("the old python has tomli: it runs the update itself")
+        r = self.help_under(str(self.tmp))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertRegex(r.stderr, r"this is python 3\.\d+ \(.+\), and no python3\.11 or newer is on PATH")
 
 
 if __name__ == "__main__":

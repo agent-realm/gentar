@@ -90,7 +90,7 @@ sys.path.insert(0, str(ENGINE))
 # The arena itself never reaches any of this: the coordinator image is
 # python:3.12-slim. This is purely about the host-side replay.
 if sys.version_info < (3, 11):
-    for candidate in ("python3.14", "python3.13", "python3.12", "python3.11"):
+    for candidate in (f"python3.{n}" for n in range(19, 10, -1)):
         if shutil.which(candidate):
             os.execvp(candidate, [candidate, os.path.abspath(__file__), *sys.argv[1:]])
     try:

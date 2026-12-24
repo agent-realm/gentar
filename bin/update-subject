@@ -43,13 +43,19 @@ import tokenize
 from collections import Counter
 from pathlib import Path
 
+if sys.version_info < (3, 11):               # as the kit's own programs do: a newer one, if here
+    for candidate in (f"python3.{n}" for n in range(19, 10, -1)):
+        if shutil.which(candidate):
+            os.execvp(candidate, [candidate, os.path.abspath(__file__), *sys.argv[1:]])
+
 try:
     import tomllib
 except ModuleNotFoundError:
     try:
         import tomli as tomllib             # type: ignore[no-redef]
     except ModuleNotFoundError:
-        print("update refused: needs python 3.11+, or tomli on an older one", file=sys.stderr)
+        print("update refused: this is python %d.%d (%s), and no python3.11 or newer is on PATH. "
+              "Install one, or tomli for this one" % (*sys.version_info[:2], sys.executable), file=sys.stderr)
         sys.exit(2)
 
 ENGINE = Path(__file__).resolve().parent.parent
@@ -58,6 +64,9 @@ RELEASE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 PIN = re.compile(rb"^REF=\$\{GENTAR_REF:-([A-Za-z0-9._/-]+)\}", re.M)
 KIT_PLAN = "subject-template/gentar/plan.py"
 MIRROR_KIT = "subject-template/mirror/arena"
+
+
+UNCOMMITTED = ": has uncommitted changes"
 
 
 class Refuse(Exception):
@@ -197,7 +206,7 @@ def edited_files(repo, head, base_sha, files, allowed):
     refused, kept = [], []
     for mine, theirs in files.items():
         if mine in dirty:
-            refused.append(f"{mine}: has uncommitted changes")
+            refused.append(f"{mine}{UNCOMMITTED}")
             continue
         has, base = blob(repo, head, mine), blob(ENGINE, base_sha, theirs)
         if has and (not base or has[1] != base[1]):
@@ -584,10 +593,14 @@ def update(args, tmp):
         k["optional"] = set(k.get("OPTIONAL_KIT_FILES", ()))
     refused, kept = edited_files(repo, head, base_sha, base["files"], me["allowed"])
     if refused:
+        dirty = [r for r in refused if r.endswith(UNCOMMITTED)]
         raise Refuse("a gentar file was changed in this repository, so nothing was updated:\n"
                      + "\n".join(f"  {r}" for r in refused)
-                     + f"\nPut gentar {base_ref}'s copy back and move the change to hooks.py or "
-                       "policy.toml, or name the file in [check] allow_drift to keep it.")
+                     + ("\nCommit or undo the uncommitted changes, then run the update again."
+                        if dirty else "")
+                     + (f"\nPut gentar {base_ref}'s copy back and move the change to hooks.py or "
+                        "policy.toml, or name the file in [check] allow_drift to keep it."
+                        if len(dirty) < len(refused) else ""))
     branch = args.branch or f"gentar/update-{target_ref.replace('/', '-')}"
     if args.write:
         if git(repo, "check-ref-format", "--branch", branch, ok=True) is None:
