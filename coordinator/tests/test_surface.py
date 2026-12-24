@@ -245,6 +245,25 @@ class SurfaceTest(unittest.TestCase):
         git(self.repo, "switch", "-q", "main")
         self.assertIn("no earlier commit to compare with", self.clean())
 
+    def test_a_repository_that_was_not_cloned_is_still_compared(self):
+        self.pause(run="run-ok")          # a suite that proves nothing: the comparison finds it
+        want = "'cmd: pause' is new, and pauses passes on the code from before it"
+        git(self.repo, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")    # git init, git push
+        self.fails(want)
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/main")      # no remote at all
+        self.fails(want)
+
+    def test_with_no_default_branch_it_says_nothing_was_compared(self):
+        self.pause(run="run-ok")
+        git(self.repo, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/main")
+        git(self.repo, "branch", "-q", "-m", "main", "trunk")
+        r = self.run_it()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("NOT compared with the code from before this branch", r.stderr)
+        self.assertIn("git remote set-head origin -a", r.stderr)
+        self.assertNotIn("no earlier commit", r.stdout)
+
     def test_a_pull_request_in_a_one_commit_checkout(self):
         self.suite("runs", run="run-ok", stop="")
         self.commit("edit")

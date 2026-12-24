@@ -58,6 +58,12 @@ The suite must mention every word of the item in what it does or asserts:
 | assertion(s) changed or removed without a reason | say in a commit message of the branch why the behaviour changed |
 
 The last three compare a branch with the commit it left the default branch at.
+In a pull request's CI run that is the base branch. Elsewhere it is the first
+of `origin/HEAD`, `origin/main`, `origin/master`, `main` and `master` that
+exists. With none of them nothing is compared, and the check says so on stderr
+and still exits 0: `git remote set-head origin -a` names the default branch of
+a repository that was not cloned.
+
 The reason is a line in any commit message of the branch:
 
 ```

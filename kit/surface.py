@@ -35,7 +35,7 @@ from collections import Counter
 from pathlib import Path
 
 if sys.version_info < (3, 11):               # here too: plan.py would restart as itself
-    for candidate in ("python3.14", "python3.13", "python3.12", "python3.11"):
+    for candidate in (f"python3.{n}" for n in range(19, 10, -1)):
         if shutil.which(candidate):
             os.execvp(candidate, [candidate, os.path.abspath(__file__), *sys.argv[1:]])
 
@@ -45,6 +45,7 @@ from plan import HERE, SCENARIOS, Refuse, _git, tomllib  # noqa: E402
 REPO = HERE.parent
 SURFACE = HERE / "surface.toml"
 REASON = "Gentar-Reason"
+DEFAULTS = ("origin/HEAD", "origin/main", "origin/master", "main", "master")
 
 
 def load(text, where="surface.toml"):
@@ -117,16 +118,30 @@ def parsed(text, name):
         raise Refuse(f"{name}: not valid TOML: {exc}")
 
 
+def default_branch():
+    """The ref a branch is compared with, or None: the pull request's base in
+    CI, else the first of DEFAULTS this repository has. Only a clone has
+    origin/HEAD; one made with `git init` and `git push` has origin/main."""
+    target = os.environ.get("GITHUB_BASE_REF", "")
+    for name in ((f"origin/{target}",) if target else DEFAULTS):
+        try:
+            _git(REPO, "rev-parse", "-q", "--verify", f"{name}^{{commit}}")
+            return name
+        except Refuse:
+            pass
+    return None
+
+
 def base():
     """The commit this branch left the default branch at; None when there is
-    none to compare with (on the default branch, or no remote)."""
+    none to compare with (nothing here is newer, or default_branch() is None)."""
     target = os.environ.get("GITHUB_BASE_REF", "")
     if target and _git(REPO, "rev-parse", "--is-shallow-repository").strip() == "true":
         # CI checks out one commit; the branch's own commits hold the reasons.
         _git(REPO, "fetch", "-q", "--unshallow", "origin",
              f"+refs/heads/{target}:refs/remotes/origin/{target}")
     try:
-        old = _git(REPO, "merge-base", "HEAD", f"origin/{target or 'HEAD'}").strip()
+        old = _git(REPO, "merge-base", "HEAD", default_branch() or "").strip()
     except Refuse:
         if target:
             raise Refuse(f"cannot find where this pull request left {target}: fetch it first")
@@ -310,8 +325,14 @@ def check():
             else:
                 print(f"surface: {i!r} is new, and whether its suite can fail is not known here: "
                       + "; ".join(f"{n}: {v}" for n, v in said.items()))
+    elif default_branch():
+        print(f"surface: no earlier commit to compare with (nothing here is newer than {default_branch()}), "
+              "so only the list is checked")
     else:
-        print("surface: no earlier commit to compare with, so only the list is checked")
+        # Said where a failure is said: a check that compares nothing looks like one that passed.
+        print(f"surface: NOT compared with the code from before this branch: this repository has none of "
+              f"{', '.join(DEFAULTS)}. New items and changed assertions are not checked. Where a remote has "
+              "the default branch:  git remote set-head origin -a", file=sys.stderr)
     for p in problems:
         print(f"surface: {p}", file=sys.stderr)
     print(f"surface: {len(items)} item(s), {len(cfg['suites'])} with a suite, {len(cfg['no_suite'])} with a "
