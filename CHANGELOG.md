@@ -22,6 +22,10 @@ Adopters pin a release tag, not a branch.
 
 ## Unreleased
 
+## 0.12.1 — 2026-12-28
+
+Release notes: [docs/releases/v0.12.1.md](docs/releases/v0.12.1.md) (what changed and why, how to repair a repository the hook fault changed, upgrade for adopters, verification).
+
 ### Changed
 - **`bin/bench-host-provision` claims the account's arena lock root.** On
   rootless Docker the kit keeps an account's locks in
