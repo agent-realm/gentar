@@ -273,6 +273,9 @@ def toml_comments(text):
                 i += 2
             elif text.startswith(quote, i):
                 i += len(quote)
+                # A multi-line string may end in one or two quotes of its own.
+                while len(quote) == 3 and text[i:i + 1] == quote[0]:
+                    i += 1
                 quote = None
             else:
                 i += 1
@@ -388,10 +391,35 @@ def one_migration(root, n, mod, kit):
             raise bad(f"changes what {name} says without declaring it: "
                       + (", ".join(sorted(differences(want, now))) or "its structure"))
         declared += differences(was, now)
+    # A file the edit missed would be read in the new format as if it had been moved.
+    touched = {row.split("\t", 1)[1] for row in rows.splitlines()}
+    for name in git(root, "ls-tree", "-r", "-z", "--name-only", after, "gentar/").split("\0"):
+        if not name.endswith(".toml") or name in touched or not may_migrate(name, kit):
+            continue
+        try:
+            doc = tomllib.loads(blob(root, after, name)[1].decode())
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+            continue                       # its suite fails by name in the check
+        if exact(expected(name, copy.deepcopy(doc))) != exact(doc):
+            raise bad(f"leaves {name} as it was, which by its own word has to change")
     # A declared change is allowed, and never silent.
     said += [f"format {n} changes what your files say: {what} ({count} places)"
              for what, count in sorted(declared.items())]
     return said
+
+
+def says(text, **want):
+    """engine.toml's new text, held to what it should say. The keys are edited
+    as plain lines; one written another way would end up there twice."""
+    try:
+        doc = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        doc = {}
+    for key, value in want.items():
+        if doc.get(key) != value:
+            raise Refuse(f"cannot edit {key} in gentar/engine.toml: write it as a plain line at the top "
+                         f"({key} = ...), commit that, and run the update again")
+    return text
 
 
 def set_format(root, number):
@@ -399,7 +427,7 @@ def set_format(root, number):
     line = f"format = {number}"
     if p.exists():
         text, n = re.subn(r"(?m)^format\s*=\s*\d+", line, p.read_text(), count=1)
-        p.write_text(text if n else f"{line}\n{text}")
+        p.write_text(says(text if n else f"{line}\n{text}", format=number))
     else:
         p.write_text("# The scenario format this repository is written for. gentar's update\n"
                      "# command changes it, together with the files.\n" + line + "\n")
@@ -474,9 +502,10 @@ def run_check(root, sha, tmp, label):
     locks, homes = tmp / "locks", tmp / "t"
     locks.mkdir(exist_ok=True)
     homes.mkdir(exist_ok=True)         # scratch homes, so that they go with tmp
+    # No setting of the caller's: one can put another engine under both checks
+    # (GENTAR_ENGINE), or have both refused before a suite runs (CI).
     env = {k: v for k, v in clean_env().items()
-           if k not in ("GENTAR_DIR", "GENTAR_CLONE_SSH_KEY", "GENTAR_FORK_PR",
-                        "GENTAR_LOCK_HOLDER_PID", "GITHUB_ACTIONS")}
+           if not k.startswith("GENTAR_") and k not in ("CI", "GITHUB_ACTIONS")}
     env.update(GENTAR_REF=sha, GENTAR_REPO_URL=str(ENGINE), GENTAR_LOCK_DIR=str(locks),
                TMPDIR=str(homes), PYTHONUNBUFFERED="1")
     # A group of its own, so that stopping the update stops the suites too.
@@ -498,12 +527,12 @@ def run_check(root, sha, tmp, label):
         p.wait()
         raise
     verdicts, problems = {}, set()
-    for line in out.splitlines():
+    for line in out.split("\n"):          # not at a \r a command printed inside a line
         m = VERDICT.match(line)
         if m:
             verdicts[m.group(1)] = m.group(2)
-        elif line.startswith("check: ") and line not in ("check: clean",
-                                                         "check: FAILED (see above)"):
+        elif line.startswith(("plan: ", "dryrun: refusing: ")) or (
+                line.startswith("check: ") and line not in ("check: clean", "check: FAILED (see above)")):
             problems.add(line)
     return {"rc": p.returncode, "verdicts": verdicts, "problems": problems, "out": out}
 
@@ -664,6 +693,9 @@ def update(args, tmp):
             print(f"  {name}: assertions {' -> '.join(counts)}, "
                   + (f"{va}" if va == vb else f"{va} -> {vb}"))
         worse = got_worse(a, b)
+        # Nothing is known of a suite that ran on neither side.
+        worse += [f"{n}: gave no verdict, before or after" for n in now
+                  if n not in a["verdicts"] and n not in b["verdicts"]]
         if worse:
             print("the updated tree does not pass its checks, so nothing was written:",
                   file=sys.stderr)

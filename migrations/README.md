@@ -25,8 +25,9 @@ would now be refused or read differently. A new optional key does not raise it.
            ...                     # change doc
            return doc
 
-   The update compares this with what the edited text parses to. A difference is refused, so the
-   two have to agree; without `expected`, nothing a file says may change.
+   The update compares this with what the edited text parses to, in the files `migrate` left alone
+   too. A difference is refused, so the two have to agree, and a file already in the new form must
+   come back unchanged; without `expected`, nothing a file says may change.
 2. A frozen set of suites in the new format, `coordinator/tests/corpus/format-N/`. The older sets
    are never edited: they are what the migrations are tested on.
 3. An "Upgrade, for adopters" section in the release note.
