@@ -46,6 +46,10 @@ while [ "$_i" -le "$ROUTE_SLOTS" ]; do
   _i=$((_i + 1))
 done
 
+# Inside a git hook git names the repository being committed to (GIT_DIR and
+# others), and the engine's git below would change that one: its origin, its tags.
+unset CDPATH $(git rev-parse --local-env-vars | grep -v '^GIT_CONFIG_')
+
 # --stage-engine clones/fetches/checks out the engine and stops there.
 # dryrun.py needs the engine's scenario parser but no bench, so without
 # this the only way to get one was a full bench run — the cheap check
