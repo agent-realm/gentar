@@ -94,6 +94,8 @@ class DryrunFidelityTest(_ScratchAdoption):
         heads = [line for line in r.stdout.splitlines() if not line.startswith("    ")]
         self.assertEqual([h for h in heads if h.startswith(("other.toml", "  verify"))], [], r.stdout)
         self.assertEqual(r.stdout.count("    other.toml: ALL PASS"), 2)     # the step, and its output
+        self.suite("b", ["printf 'x\\\\rother.toml: ALL PASS'; exit 3"])   # a \r starts a line too, for a reader
+        self.assertIn("\n    other.toml: ALL PASS\n", self.dryrun("gentar/scenarios/b.toml").stdout)
 
     def test_without_skip_substrings_prepare_runs_for_every_suite(self):
         (self.repo / "gentar" / "hooks.py").write_text(
