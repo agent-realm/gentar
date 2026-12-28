@@ -197,28 +197,38 @@ def assertions(doc):
     return out
 
 
+def here(doc):
+    """Whether a dry-run checks the assertions of a suite: not one that needs a
+    bench, a credential or a judge, or a turn only the real driver can take."""
+    scenario, driver = doc.get("scenario") or {}, doc.get("driver") or {}
+    return not (scenario.get("bench_only") or scenario.get("credentials") or driver.get("goal")
+                or any("judge" in t or t.get("type") in ("pick", "key", "abort") for t in driver.get("turns", [])))
+
+
 def bench_bound(old_suites, new_suites):
-    """How many assertions a dry-run could check before, that now only a bench
-    (or a credential) can. Still there, so no failure; said, because the check
-    stops proving them."""
+    """How many assertions a dry-run could check before, that now only the arena
+    can. Still there, so no failure; said, because the check stops proving them."""
     def count(suites, here_only):
-        return Counter(a for doc in suites.values() for a in assertions(doc) if not here_only
-                       or not any((doc.get("scenario") or {}).get(k) for k in ("bench_only", "credentials")))
+        return Counter(a for doc in suites.values() for a in assertions(doc)
+                       if not here_only or here(doc))
     return ((count(old_suites, True) - count(new_suites, True)) & count(new_suites, False)).total()
 
 
 def gone(old_suites, new_suites, why):
     """Assertions of the old suites that no suite holds any more. One that moved
     to another suite is still there."""
-    left = Counter(a for doc in new_suites.values() for a in assertions(doc))
+    was = {n: Counter(assertions(doc)) for n, doc in old_suites.items()}
+    now = {n: Counter(assertions(doc)) for n, doc in new_suites.items()}
+    # What a suite still holds is its own; only what a suite gained can have come from another.
+    left = Counter()
+    for name, held in now.items():
+        left += held - was.get(name, Counter())
     out = []
-    for name, doc in sorted(old_suites.items()):
-        lost = 0
-        for a in assertions(doc):
-            if left[a]:
-                left[a] -= 1
-            else:
-                lost += 1
+    for name in sorted(was):
+        missing = was[name] - now.get(name, Counter())
+        moved = missing & left
+        left -= moved
+        lost = (missing - moved).total()
         if lost and name in why:
             print(f"surface: {lost} assertion(s) changed or removed, with the reason  {why[name]}")
         elif lost:
@@ -230,26 +240,26 @@ def gone(old_suites, new_suites, why):
 def failed(doc, said):
     """The words of each part of a suite that failed in a dry run, read from
     the lines under its verdict."""
-    steps = doc.get("oracle", {}).get("steps", [])
-    commands = doc.get("verify", {}).get("commands", [])
+    driver, verify = doc.get("driver", {}), doc.get("verify", {})
+    turns = driver.get("turns", [])
     out = []
-    for kind, n, rest in re.findall(r"(?m)^  (step|verify|turn|file) (\d*)(.*)$", said):
-        if "NOT verified here" in rest:
-            continue                      # a turn only the arena can take: nothing failed
-        if kind in ("step", "verify"):
-            parts = steps if kind == "step" else commands
-            part = parts[int(n)] if n and int(n) < len(parts) else ""
-        else:
-            part = doc.get("driver", {}) if kind == "turn" else rest
+    # A turn that only the arena can take has another line ("turn 0: ..."): nothing failed there.
+    for kind, n in re.findall(r"(?m)^  (step|verify|file|turn) (\d+) ", said):
+        n = int(n)
+        parts = {"step": doc.get("oracle", {}).get("steps", []), "verify": verify.get("commands", []),
+                 "file": verify.get("files", []), "turn": turns}[kind]
+        part = parts[n:n + 1]
+        if kind == "turn":                # it waits for what the program does with the input before it
+            part = [driver.get("command", ""), *(t.get("send", "") for t in turns[max(n - 1, 0):n]), *part]
         out.append(mentioned({"part": part}))
     return out
 
 
 def on_old_code(old, command, names):
     """What today's command lists on the code before this branch, {suite: (its
-    dry-run verdict there, the lines under it)}, and the last thing the dry-run
-    said on stderr: why, when it stopped before a verdict. Today's gentar/
-    directory, everything else as it was."""
+    dry-run verdict there, the lines under it)}, and {suite: why its dry-run
+    stopped before a verdict}. Today's gentar/ directory, everything else as it
+    was."""
     tmp = Path(tempfile.mkdtemp(prefix="gd-"))
     try:
         tree, homes = tmp / "old", tmp / "t"
@@ -270,13 +280,17 @@ def on_old_code(old, command, names):
             there = set()
         env = {**os.environ, "GENTAR_ADOPTION": str(tree / "gentar"), "TMPDIR": str(homes)}
         env.pop("GENTAR_DRYRUN_UNVERIFIED", None)
-        r = subprocess.run([sys.executable, str(Path(__file__).with_name("dryrun.py")),
-                            *(f"gentar/scenarios/{n}.toml" for n in names)],
-                           cwd=tree, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        # name, verdict, everything up to the next verdict
-        cut = re.split(r"(?m)^(\S+)\.toml: (.*)$", r.stdout)
-        return (there, {n: (v, said) for n, v, said in zip(cut[1::3], cut[2::3], cut[3::3])},
-                (r.stderr.strip() or "it said nothing").splitlines()[-1].strip()[:200])
+        verdicts, stopped = {}, {}
+        for n in names:                   # each alone: one that stops takes no other with it
+            r = subprocess.run([sys.executable, str(Path(__file__).with_name("dryrun.py")),
+                                f"gentar/scenarios/{n}.toml"],
+                               cwd=tree, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            cut = re.split(rf"(?m)^{re.escape(n)}\.toml: (.*)$", r.stdout, maxsplit=1)
+            if len(cut) == 3:
+                verdicts[n] = cut[1], cut[2]
+            else:
+                stopped[n] = (r.stderr.strip() or "it said nothing").splitlines()[-1].strip()[:200]
+        return there, verdicts, stopped
     finally:
         subprocess.run(["chmod", "-R", "u+w", str(tmp)], capture_output=True)   # Go's module cache
         shutil.rmtree(tmp, ignore_errors=True)
@@ -325,7 +339,7 @@ def check():
         new = {i: n for i, n in cfg["suites"].items() if known and i in items
                and i not in known["suites"] and i not in known["no_suite"]}
         there, verdicts, stopped = (on_old_code(old, cfg["command"], sorted({n for v in new.values() for n in v if n in docs}))
-                                    if new else (set(), {}, ""))
+                                    if new else (set(), {}, {}))
         for i in sorted(known["suites"] if known else ()):
             if i not in cfg["suites"]:
                 print(f"surface: {i!r} had a suite and now has none: "
@@ -346,11 +360,11 @@ def check():
                 continue
             if silent := [n for n in said if n not in verdicts]:
                 problems.append(f"{i!r} is new, and the dry-run of {', '.join(silent)} stopped on the code from "
-                                f"before it without a verdict ({stopped}), so nothing shows that the suite can "
+                                f"before it without a verdict ({stopped[silent[0]]}), so nothing shows that the suite can "
                                 "fail. gentar/hooks.py of this branch runs there: let it do without what is new; "
                                 f"or say why in a commit message:  {REASON}: {i}: <why>")
                 continue
-            other = [n for n, v in said.items() if "FAIL" in v]
+            other = [n for n, v in said.items() if v.endswith(" FAILURES") or v.startswith("FAILURE ")]
             if other:
                 problems.append(f"{i!r} is new, and {', '.join(other)} fails on the code from before it, but no "
                                 f"part that fails there mentions it. Put {i!r} in the assertion or step that "

@@ -340,7 +340,7 @@ class UnreplayedTurnsAreUnverifiedTest(_ScratchAdoption):
                 self.assertIn(f"{kind}.toml: UNVERIFIED ({kind} turns need the arena)", r.stdout, out)
                 self.assertNotIn("FAILURES", r.stdout, out)
                 self.assertNotIn("never appeared", r.stdout, out)   # later turns not replayed
-                self.assertNotIn("file MISSING", r.stdout, out)     # assertions not run
+                self.assertNotIn("  file 0 ", r.stdout, out)     # assertions not run
                 self.assertNotEqual(r.returncode, 0, out)           # not proven is not a pass
                 ok = self.run_bounded(kind, GENTAR_DRYRUN_UNVERIFIED="ok")
                 self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)   # run.sh --check

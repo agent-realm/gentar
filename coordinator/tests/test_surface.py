@@ -195,6 +195,51 @@ class SurfaceTest(unittest.TestCase):
         # Not a failure, and not a proof either: the line that says so is not one that failed.
         self.assertIn("whether its suite can fail is not known here: pauses: UNVERIFIED", self.clean())
 
+    def driven(self, name, command, *turns):
+        (self.repo / f"gentar/scenarios/{name}.toml").write_text(
+            f'[scenario]\nname = "{name}"\nsubject = "scratch"\nagent = "shell"\n\n[driver]\n'
+            f"command = '{command}'\n" + "".join(f"\n[[driver.turns]]\n{t}\n" for t in turns))
+
+    def test_only_the_turn_that_fails_proves_an_item(self):
+        self.tool("run", "stop", "pause", "wait")
+        self.driven("both", 'echo ready; echo pau""se; sh "$WORKSPACE_DIR/tool" "$(echo wa)it"',
+                    'type = "expect"\npattern = "pause"\ntimeout = 5',
+                    'type = "expect"\npattern = "wait-ok|wait ok"\ntimeout = 1')
+        self.surface('"cmd: run" = "runs"\n"cmd: stop" = "runs"\n"cmd: pause" = "both"\n"cmd: wait" = "both"')
+        self.commit("two in one drive")
+        self.fails("'cmd: pause' is new, and both fails on the code from before it, but no part")
+        self.assertNotIn("'cmd: wait' is new", self.run_it().stderr)
+
+    def test_a_file_assertion_counts_with_its_own_words_only(self):
+        self.tool("run", "stop", "2fa", "missing")
+        p = self.repo / "gentar/scenarios/files.toml"
+        p.write_text(SUITE.format(name="files", asserts="").replace('"true"', '"echo missing"')
+                     + '[[verify.files]]\npath = "2fa"\ncontains = "NOT verified here"\n')
+        self.surface('"cmd: run" = "runs"\n"cmd: stop" = "runs"\n"cmd: 2fa" = "files"\n"cmd: missing" = "files"')
+        self.commit("files")
+        self.fails("'cmd: missing' is new, and files fails on the code from before it, but no part")
+        self.assertNotIn("'cmd: 2fa' is new", self.run_it().stderr)
+
+    def test_one_dry_run_that_stops_does_not_stop_the_next(self):
+        (self.repo / "gentar/hooks.py").write_text(
+            "import shutil\nSKIP_STEP_SUBSTR = ('build-a',)\ndef prepare(env):\n"
+            "    shutil.copy('new-input', env['HOME'])\n")
+        (self.repo / "new-input").write_text("x")
+        self.tool("run", "stop", "pause", "wait")
+        self.suite("a", pause="pause-ok")
+        p = self.repo / "gentar/scenarios/a.toml"
+        p.write_text(p.read_text().replace('"true"', '"build-a"'))
+        self.suite("b", wait="wait-ok")
+        self.surface('"cmd: run" = "runs"\n"cmd: stop" = "runs"\n"cmd: pause" = "a"\n"cmd: wait" = "b"')
+        self.commit("two\n\nGentar-Reason: cmd: pause: tried by hand on the old build")
+        self.clean()
+
+    def test_a_bench_reason_that_says_FAIL_is_no_failure(self):
+        self.pause(pause="pause-ok")
+        p = self.repo / "gentar/scenarios/pauses.toml"
+        p.write_text(p.read_text().replace('agent = "shell"', 'agent = "shell"\nbench_only = "a FAILOVER pair"'))
+        self.assertIn("whether its suite can fail is not known here: pauses: UNVERIFIED", self.clean())
+
     def test_the_first_list_is_not_all_new(self):
         git(self.repo, "rm", "-q", "--cached", "gentar/surface.toml")
         git(self.repo, "commit", "-q", "-m", "no list yet")
@@ -285,6 +330,10 @@ class SurfaceTest(unittest.TestCase):
         p.write_text(p.read_text().replace('agent = "shell"', 'agent = "shell"\nbench_only = "slow"'))
         self.commit("bench only")
         self.assertIn("2 assertion(s) that were checked here now need a bench", self.clean())
+        git(self.repo, "reset", "-q", "--hard", "origin/main")
+        p.write_text(p.read_text() + '\n[driver]\ncommand = "true"\n\n[[driver.turns]]\ntype = "pick"\nlabel = "x"\n')
+        self.commit("a turn only the arena takes")
+        self.assertIn("2 assertion(s) that were checked here now need a bench", self.clean())
 
     def test_a_reason_is_printed_with_what_it_covers(self):
         self.suite("runs", run="run-ok", stop="")
@@ -308,7 +357,13 @@ class SurfaceTest(unittest.TestCase):
         git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         self.suite("other")
         self.commit("edit")
-        self.fails("1 assertion(s) changed or removed without a reason")
+        self.fails("other: 1 assertion(s) changed or removed without a reason")
+        # and it is the suite that lost it, whichever name comes first
+        git(self.repo, "reset", "-q", "--hard", "origin/main")
+        self.suite("runs", stop="stop-ok")
+        self.surface('"cmd: stop" = "runs"\n"cmd: run" = "other"')
+        self.commit("the other way\n\nGentar-Reason: runs: other has it")
+        self.clean()
 
     def test_a_moved_assertion_is_still_there(self):
         self.suite("runs", run="run-ok")
