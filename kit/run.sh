@@ -463,8 +463,8 @@ arena_unlock() {
 #   2. plan.py lint: the policy parses, credential grouping, kit drift;
 #   3. every suite dry-runs (UNVERIFIED-only suites need the arena; they
 #      are reported, not failed).
-# A fork's pull request gets no secrets, so a private engine cannot be
-# cloned there: that is a NAMED skip, never a silent pass.
+# A fork's pull request cannot fetch a private gentar. The starter says so and
+# skips; once this runs, gentar could be read, and a failure to stage it is one.
 if [ "$CHECK_ONLY" = 1 ]; then
   # One snapshot for the whole check: the host lock is held from staging
   # through lint and the dry-run, which read the engine --stage-engine
@@ -473,13 +473,7 @@ if [ "$CHECK_ONLY" = 1 ]; then
   arena_lock wait || exit 2
   trap arena_unlock EXIT
   export GENTAR_LOCK_HOLDER_PID=$$
-  if ! "$KIT/run.sh" --stage-engine; then
-    if [ "${GENTAR_FORK_PR:-false}" = true ]; then
-      echo "::notice::gentar check SKIPPED: the engine could not be staged from a fork's pull request (no secrets reach forks); a maintainer's run checks it"
-      exit 0
-    fi
-    exit 2
-  fi
+  "$KIT/run.sh" --stage-engine || exit 2
   # 0 clean · 1 a check failed · 2 a refusal (bad policy, a host the
   # dry-run will not trust) — a refusal wins, so a caller can tell a
   # misconfiguration from a failing assertion.
@@ -864,8 +858,12 @@ sha=$(git -C "$ARENA" rev-parse -q --verify FETCH_HEAD^{commit}) || {
   echo "GENTAR_REF $REF not resolvable in $CLONE_URL" >&2; exit 2
 }
 # The engine must be the commit whose kit is running. A branch may have moved
-# on since the starter fetched it; the clone still has the older commit.
+# on since the starter fetched it; the clone still has the older commit. A tag
+# does not move: then the ref and the commit in engine.toml disagree.
 if [ -n "$WANT" ] && [ "$sha" != "$WANT" ]; then
+  if git -C "$ARENA" show-ref -q --verify "refs/tags/$REF"; then
+    echo "$REF is commit $sha at $CLONE_URL, and gentar/engine.toml pins $WANT. A release does not move: find out why before you change the pin" >&2; exit 2
+  fi
   git -C "$ARENA" cat-file -e "$WANT^{commit}" 2>/dev/null \
     || { echo "$REF is commit $sha at $CLONE_URL, not $WANT, which this run started with" >&2; exit 2; }
   sha=$WANT

@@ -276,6 +276,46 @@ class StarterTest(unittest.TestCase):
         self.refused("cannot fetch v9.9.9", "--check", GENTAR_FORK_PR="true", GENTAR_REF="v9.9.9")
         self.refused("cannot fetch v9.9.9", "--plan", GENTAR_FORK_PR="true", GENTAR_REF="v9.9.9")
 
+    def test_a_pin_written_another_way_is_refused_not_ignored(self):
+        toml = self.repo / "gentar/engine.toml"
+        for line in (f'  commit = "{self.first}"', f'commit = """{self.first}"""', f"commit = {self.first}",
+                     f'"commit" = "{self.first}"'):
+            with self.subTest(line):
+                toml.write_text(f'ref = "v0.90.0"\n{line}\nformat = 2\n')
+                self.refused("write commit as a plain line", "--dryrun")
+        toml.write_text(f"ref = 'v0.90.0'  # a\ncommit = '{self.first}'\nformat = 2\n")
+        self.ok(self.run_it("--dryrun"))
+
+    def test_a_link_in_place_of_the_cache_is_not_followed(self):
+        outside = self.tmp / "outside"
+        (outside / self.first).mkdir(parents=True)
+        (outside / self.first / "mine").write_text("x")
+        cache = self.repo / "gentar/.engine"
+        cache.symlink_to(outside)
+        self.refused("gentar/.engine is a link", "--dryrun")
+        cache.unlink()
+        cache.mkdir()
+        (cache / self.first).symlink_to(outside / self.first)
+        for commit in (self.first, ""):           # pinned, and resolved only by the fetch
+            with self.subTest(commit):
+                self.pin("v0.90.0", commit)
+                self.ok(self.run_it("--dryrun"))
+                self.assertEqual([p.name for p in (outside / self.first).iterdir()], ["mine"])
+                self.assertFalse((cache / self.first).is_symlink())
+                shutil.rmtree(cache / self.first)
+                (cache / self.first).symlink_to(outside / self.first)
+
+    def test_a_ref_and_a_commit_that_disagree_are_refused_from_the_cache_too(self):
+        self.ok(self.run_it("--stage-engine"))
+        self.release("v0.91.0")
+        self.pin("v0.91.0", self.first)           # one line edited, and the old commit is here
+        self.refused("gentar/engine.toml pins " + self.first, "--check")
+
+    def test_a_forks_pull_request_that_blocks_staging_is_no_skip(self):
+        (self.repo / "gentar/.arena").write_text("in the way")
+        r = self.run_it("--check", GENTAR_FORK_PR="true")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
     def test_this_machines_git_settings_do_not_change_what_is_fetched(self):
         cfg = self.tmp / "gitconfig"
         cfg.write_text("[core]\n\tautocrlf = true\n[init]\n\tdefaultObjectFormat = sha256\n")
