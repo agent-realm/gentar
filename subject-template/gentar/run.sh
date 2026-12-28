@@ -28,7 +28,13 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 refuse() { echo "gentar: $*" >&2; exit 2; }
 
 pin() {                       # a key of engine.toml -> its value
-  sed -nE "s/^$1[[:space:]]*=[[:space:]]*[\"']([^\"']*)[\"'][[:space:]]*(#.*)?\$/\\1/p" "$HERE/engine.toml" | sed -n 1p
+  local line='[[:space:]]*=[[:space:]]*["'"'"']([^"'"'"']*)["'"'"'][[:space:]]*(#.*)?$' got
+  got=$(sed -nE "s/^$1$line/\\1/p" "$HERE/engine.toml" | sed -n 1p)
+  # Written in a way not read here, a pin would count as none.
+  if [ -z "$got" ] && grep -E "^[[:space:]]*[\"']?$1[\"']?[[:space:]]*=" "$HERE/engine.toml" | grep -qvE "^$1$line"; then
+    refuse "gentar/engine.toml: write $1 as a plain line:  $1 = \"...\""
+  fi
+  echo "$got"
 }
 [ -f "$HERE/engine.toml" ] || refuse "gentar/engine.toml is missing: it names the gentar to run"
 pinned=$(pin ref); commit=$(pin commit)
@@ -51,8 +57,9 @@ if [ -n "${GENTAR_CLONE_SSH_KEY:-}" ]; then
 fi
 
 cache=$HERE/.engine
+[ ! -L "$cache" ] || refuse "gentar/.engine is a link: what is fetched, moved and removed there must stay there. Remove it and run again"
 whole() {                     # gentar at commit $1 is here, and none of its files was changed
-  [ -f "$cache/$1/kit/run.sh" ] \
+  [ ! -L "$cache/$1" ] && [ -f "$cache/$1/kit/run.sh" ] \
     && [ "$(git -C "$cache/$1" rev-parse -q --verify HEAD 2>/dev/null)" = "$1" ] \
     && git -C "$cache/$1" diff --no-ext-diff --quiet HEAD 2>/dev/null
 }
@@ -109,6 +116,7 @@ if [ -z "$commit" ] || ! whole "$commit"; then
   # A finished fetch gets its name in one step. When another first run got there
   # before it, mv puts this one inside the other: that copy is dropped.
   if ! whole "$commit"; then
+    [ ! -L "$cache/$commit" ] || rm -f "$cache/$commit"      # a link: mv would follow it
     mv "$tmp" "$cache/$commit" 2>/dev/null || true
     rm -rf "${cache:?}/$commit/${tmp##*/}"
     whole "$commit" || refuse "$cache/$commit is not gentar as it was fetched: remove it and run again"
