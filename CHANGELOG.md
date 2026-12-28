@@ -76,6 +76,17 @@ Adopters pin a release tag, not a branch.
   account's directory (a symlink, a file, or another account's) is refused
   before any change, never re-owned. Host tool, no kit file.
 
+### Fixed
+- **A git hook that runs gentar no longer changes the repository it runs
+  in.** Inside a hook git names the repository being committed to, and in a
+  linked worktree that name is absolute. `gentar/run.sh --check` and
+  `--stage-engine` then ran their own git commands on that repository instead
+  of on the engine checkout: `origin` was repointed at gentar, gentar's tags
+  were fetched into it, and the branch being committed to was detached, so the
+  commit failed. `run.sh` now drops those variables before its first git
+  command (`GIT_CONFIG_*` stay: they are the caller's settings). Kit file:
+  `gentar/run.sh`.
+
 ## 0.12.0 — 2026-11-10
 
 Release notes: [docs/releases/v0.12.0.md](docs/releases/v0.12.0.md) (what changed and why, the breaking changes, upgrade for adopters, hosts with more than one account, known limits, verification).

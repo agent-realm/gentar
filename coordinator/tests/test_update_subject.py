@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -177,6 +178,14 @@ class UpdateTest(unittest.TestCase):
         tip = git(self.engine, "rev-parse", "main")
         self.assertIn(f'\nref = "{tip}"\ncommit = "{tip}"\n',
                       self.on("gentar/update-main", "gentar/engine.toml").decode())
+
+    def test_a_pin_in_single_quotes_is_moved_too(self):
+        pin = self.repo / "gentar/engine.toml"
+        pin.write_text(pin.read_text().replace('"', "'"))
+        self.save("single quotes")
+        r = self.update("--write", "--no-check")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('# ours\nref = "v0.91.0"\ncommit = "', self.on("gentar/update-v0.91.0", "gentar/engine.toml").decode())
 
     def test_an_uncommitted_pin_is_refused(self):
         pin = self.repo / "gentar/engine.toml"
@@ -476,6 +485,30 @@ class UpdateTest(unittest.TestCase):
         # the reviewer of a pull request sees the commit, not this output
         self.assertIn(line, git(self.repo, "log", "-1", "--format=%B", "gentar/update-v0.93.0"))
 
+    def test_a_format_written_another_way_is_refused_not_broken(self):
+        module, pin = self.module(), self.repo / "gentar/engine.toml"
+        for line in ('"format" = 1', "  format = 1", "format = 0x1"):
+            with self.subTest(line):
+                pin.write_text(line + "\n")
+                with self.assertRaisesRegex(module.Refuse, "write it as a plain line"):
+                    module.set_format(self.repo, 2)
+                self.assertEqual(pin.read_text(), line + "\n")
+        pin.write_text("# ours\nformat = 1  # kept\n")
+        module.set_format(self.repo, 2)
+        self.assertEqual(pin.read_text(), "# ours\nformat = 2  # kept\n")
+
+    def test_a_migration_may_not_miss_a_file_it_should_change(self):
+        # the text edit looks for one spelling, and this suite uses another
+        (self.repo / "gentar/scenarios/second.toml").write_text(
+            SUITE.replace('name = "first"', 'name = "second"').replace('contains = "hello"', 'contains="hello"'))
+        self.save("another spelling")
+        self.format_two("def migrate(root):\n    for s in (root / 'gentar/scenarios').glob('*.toml'):\n"
+                        "        s.write_text(s.read_text().replace('contains = \"hello\"', 'contains = \"hell\"'))\n"
+                        "def expected(name, doc):\n"
+                        "    for c in doc.get('verify', {}).get('commands', []):\n"
+                        "        c['contains'] = 'hell'\n    return doc\n")
+        self.refused("leaves gentar/scenarios/second.toml as it was", "--write", "--no-check")
+
     def test_a_dotted_key_is_not_a_table(self):
         mod = self.module()
         a, b = {"scenario": {"name": "x"}}, {"scenario.name": "x"}
@@ -542,11 +575,40 @@ class UpdateTest(unittest.TestCase):
         was["problems"], now["problems"] = {"check: a"}, {"check: a", "check: b"}
         self.assertEqual(worse(was, now), ["check: b"])
 
+    def test_the_callers_settings_do_not_reach_the_checks(self):
+        root = self.tmp / "said"
+        (root / "gentar").mkdir(parents=True)
+        (root / "gentar/run.sh").write_text(
+            'echo "check: ${CI-}${GENTAR_ENGINE-}${GENTAR_DRYRUN_UNVERIFIED-}."\necho "plan: refused"\n'
+            'echo "dryrun: refusing: x"\nprintf \'    work\\rs.toml: ALL PASS\\n\'\nexit 2\n')
+        module = self.module()
+        with unittest.mock.patch.dict(os.environ, CI="true", GENTAR_ENGINE="/x", GENTAR_DRYRUN_UNVERIFIED="ok"):
+            ran = module.run_check(root, "0" * 40, self.tmp, "x")
+        self.assertEqual(ran["problems"], {"check: .", "plan: refused", "dryrun: refusing: x"})
+        self.assertEqual(ran["verdicts"], {})           # what a command printed after a \r is none
+
+    def test_a_suite_that_ran_on_neither_side_is_not_called_no_worse(self):
+        run = self.engine / "kit/dryrun.py"
+        run.write_text("import sys\nsys.exit(2)\n")
+        self.publish("v0.95.0")
+        for f in ("run.sh", "release-gate.sh", "mirror.sh"):
+            shutil.copy(self.kit(f), self.repo / "gentar" / f)
+        self.pin("v0.95.0")
+        self.save("already there")
+        run.write_text("import sys\nsys.exit(2)   # still\n")
+        self.publish("v0.96.0")
+        r = self.update("--write")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("first: gave no verdict, before or after", r.stderr)
+
     def test_comments_are_found_where_toml_has_them(self):
         mod = self.module()
         self.assertEqual(mod.toml_comments(
             "# one\na = \"x # no \\\" # no\"  # two\nb = '''\n# no\n'''\nc = '\\' # three\n"
             "d = \"\"\"\\\"\"\" # no\n\"\"\" # four"), ["# one", "# two", "# three", "# four"])
+        # a multi-line string may end in quotes of its own
+        self.assertEqual(mod.toml_comments("a = '''say 'x''''  # one\nb = \"\"\"\"y\"\"\"\"\" # two\nc = '' # three"),
+                         ["# one", "# two", "# three"])
 
     def module(self):
         path = str(ROOT / "bin" / "update-subject")

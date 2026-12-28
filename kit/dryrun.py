@@ -291,7 +291,12 @@ def _inset(text: str, limit: int) -> str:
     and the parts that failed start a line: what reads this output (the
     update's comparison, the drift gate) must not take a line a command
     printed for one of them."""
-    return text.strip()[:limit].replace("\n", "\n    ")
+    return "\n    ".join(text.strip()[:limit].splitlines())
+
+
+def _line(text) -> str:
+    """A reason or a pattern from the suite, on one line for the same cause."""
+    return " ".join(str(text).split())
 
 
 def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
@@ -301,7 +306,7 @@ def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
     try:
         sc = TomlScenario(path)
     except Exception as exc:
-        print(f"{path.name}: FAILURE (does not parse: {type(exc).__name__}: {exc})")
+        print(f"{path.name}: FAILURE (does not parse: {type(exc).__name__}: {_line(exc)})")
         return 1
     if sc.credentials:
         print(f"{path.name}: SKIPPED (declares credentials; needs a real agent)")
@@ -458,7 +463,7 @@ def drive(sc, env, cwd, log, unreplayed) -> int:
                 os.write(fd, (t.get("send", "") + "\n").encode())
                 buf = ""   # consumed, so the next turn matches a fresh prompt
             if not ok:
-                log.append(f"  turn {i} answer /{t['prompt']}/: prompt never appeared")
+                log.append(f"  turn {i} answer /{_line(t['prompt'])}/: prompt never appeared")
         elif kind == "expect" and "judge" in t:
             # A judged expect asks a judge about the screen — only in the
             # arena. It must not crash here (it has no `pattern`) and must
@@ -469,7 +474,7 @@ def drive(sc, env, cwd, log, unreplayed) -> int:
         elif kind == "expect":
             ok = pump(t["pattern"], t.get("timeout", 60))
             if not ok:
-                log.append(f"  turn {i} expect /{t['pattern']}/: pattern never appeared")
+                log.append(f"  turn {i} expect /{_line(t['pattern'])}/: pattern never appeared")
         else:
             # `pick` (navigate a picker by ❯ cursor line), `key` (raw key
             # events) and `abort` (the danger gate) need the real driver.
@@ -635,11 +640,11 @@ def main() -> int:
                 if not why:
                     raise ValueError("bench_only names no reason")
             except Exception as exc:
-                print(f"{p.name}: FAILURE (bench only, but the scenario does not parse: {exc})")
+                print(f"{p.name}: FAILURE (bench only, but the scenario does not parse: {_line(exc)})")
                 fails += 1
                 discard(home)
                 continue
-            print(f"{p.name}: UNVERIFIED (bench only: {why})")
+            print(f"{p.name}: UNVERIFIED (bench only: {_line(why)})")
             if os.environ.get("GENTAR_DRYRUN_UNVERIFIED") != "ok":
                 fails += 1
             discard(home)
@@ -668,7 +673,7 @@ def main() -> int:
             except Exception:
                 import traceback
                 print(f"{p.name}: FAILURE (stager for template {tpl} raised)")
-                print(traceback.format_exc().rstrip())
+                print("    " + _inset(traceback.format_exc(), 20000))
                 print(f"  scratch home kept for inspection: {home}")
                 fails += 1
                 continue
