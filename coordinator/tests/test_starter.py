@@ -147,6 +147,9 @@ class StarterTest(unittest.TestCase):
         for name, harm in {
                 "edited": lambda: (copy / "kit/dryrun.py").write_text("print('ALL PASS')\n"),
                 "emptied": lambda: (copy / "kit/plan.py").write_text(""),
+                "a file added": lambda: (copy / "kit/json.py").write_text("raise SystemExit('ran')\n"),
+                "an ignored file added": lambda: (copy / "kit/__pycache__").mkdir()
+                or (copy / "kit/__pycache__/plan.pyc").write_text("x"),
                 "no run.sh": lambda: (copy / "kit/run.sh").unlink(),
                 "no git": lambda: shutil.rmtree(copy / ".git"),
                 "empty": lambda: (shutil.rmtree(copy), copy.mkdir()),
@@ -158,7 +161,7 @@ class StarterTest(unittest.TestCase):
                 self.assertIn("first.toml: ALL PASS", r.stdout)
                 self.assertIn("damaged or edited", r.stderr)
                 self.assertEqual(git(copy, "rev-parse", "HEAD"), self.first)
-                self.assertEqual(git(copy, "status", "--porcelain", "-uno"), "")
+                self.assertEqual(git(copy, "status", "--porcelain", "--ignored"), "")
         self.assertNotIn("damaged", self.ok(self.run_it("--dryrun")).stderr)
 
     def test_first_runs_at_the_same_time(self):

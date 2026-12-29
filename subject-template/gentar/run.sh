@@ -58,10 +58,10 @@ fi
 
 cache=$HERE/.engine
 [ ! -L "$cache" ] || refuse "gentar/.engine is a link: what is fetched, moved and removed there must stay there. Remove it and run again"
-whole() {                     # gentar at commit $1 is here, and none of its files was changed
+whole() {                     # gentar at commit $1 is here as it was fetched: no file changed, none added
   [ ! -L "$cache/$1" ] && [ -f "$cache/$1/kit/run.sh" ] \
     && [ "$(git -C "$cache/$1" rev-parse -q --verify HEAD 2>/dev/null)" = "$1" ] \
-    && git -C "$cache/$1" diff --no-ext-diff --quiet HEAD 2>/dev/null
+    && [ -z "$(git --no-optional-locks -C "$cache/$1" status --porcelain --untracked-files=all --ignored 2>/dev/null || echo unreadable)" ]
 }
 
 # The gentar that started an arena is the one that takes it down, whatever ref

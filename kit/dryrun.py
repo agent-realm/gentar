@@ -79,6 +79,7 @@ if not ENGINE.exists():
              "GENTAR_ENGINE=/path/to/gentar/coordinator gentar/dryrun.py",
           file=sys.stderr)
     sys.exit(2)                                 # a refusal, not a failure
+sys.dont_write_bytecode = True     # the starter refetches a gentar that a file was added to
 sys.path.insert(0, str(ENGINE))
 
 # tomllib is 3.11+, and stock macOS still ships 3.9 — so the cheap check an
