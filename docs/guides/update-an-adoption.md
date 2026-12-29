@@ -4,7 +4,7 @@
 your scenarios left as they are.
 
 You find out by running your checks: `gentar/run.sh --check` (every pull
-request runs it) says "gentar v0.13.0 is out; this repository pins v0.12.0".
+request runs it) says "gentar v0.13.0 is out; this repository pins v0.12.1".
 It is a notice and never fails anything.
 
 ## 1. See the change
@@ -19,7 +19,7 @@ count and dry-run verdict before and after, the release notes to read, and
 your own files that still name the old version. It dry-runs every suite
 twice; `--no-check` skips that.
 
-**Pinned to 0.12.0 or older?** Your `run.sh` has no `--update` yet. Run the
+**Pinned to 0.12.1 or older?** Your `run.sh` has no `--update` yet. Run the
 same program from a checkout of gentar:
 
 ```bash
