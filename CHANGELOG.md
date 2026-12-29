@@ -22,6 +22,10 @@ Adopters pin a release tag, not a branch.
 
 ## Unreleased
 
+## 0.13.0 — 2026-12-29
+
+Release notes: [docs/releases/v0.13.0.md](docs/releases/v0.13.0.md) (what changed and why, upgrade for adopters, known limits, verification).
+
 ### Added
 - **`gentar/run.sh --update [<ref>] [--write]`** moves an adopter to another gentar ref: it
   replaces the kit's files, runs `--check` before and after, and shows the change. `--write`
@@ -46,13 +50,12 @@ Adopters pin a release tag, not a branch.
 - **gentar's code leaves the repositories that use it.** `gentar/run.sh` is now a short starter:
   it reads `gentar/engine.toml` (release tag, commit id, format), fetches that gentar once into
   `gentar/.engine/` and hands over to its `kit/`. About 3,000 copied lines go, and an ordinary
-  update changes only the pin. A release tag that was moved is refused. `gentar/dryrun.py` and
+  update changes only the pin. A release tag that was moved is refused, and a fetched copy in
+  which a file was changed or added is fetched again. `gentar/dryrun.py` and
   `gentar/plan.py` are gone: use `gentar/run.sh --dryrun` and `--plan`. Scenarios are not changed.
-  `gentar/run.sh --update`, or `bin/update-subject` from 0.12.0 and older, makes the move
-  ([guide](docs/guides/update-an-adoption.md)).
-- **`gentar/run.sh` is safe in a git hook.** In a linked worktree's hook git names the repository
-  being committed to, and 0.12.0's `--check` and `--stage-engine` changed that repository's `origin`
-  to gentar's address and gave it gentar's tags. If yours ran there, look at `git remote -v`.
+  `gentar/run.sh --update`, or `bin/update-subject` from 0.12.1 and older, makes the move
+  ([guide](docs/guides/format-1-to-2.md)). A repository that does nothing keeps running the release it
+  names.
 - `gentar/run.sh --review` on a branch starts where the branch left the default one, not at the last
   commit that touched a scenario.
 - The workflow's plan job fetches gentar too, so a private gentar's deploy key is used there as

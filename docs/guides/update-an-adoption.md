@@ -53,28 +53,9 @@ number is `format` in `gentar/engine.toml`; a repository without that file is
 at format 1. A run with a gentar that reads another format is refused, and says
 which side is behind.
 
-## Leaving the copied layout (format 1 to 2)
-
-Up to 0.12.1 a repository held copies of gentar's programs. Since format 2 it
-holds a short starter, and `gentar/engine.toml` says which gentar to fetch.
-The first update past 0.12.1 makes the move:
-
-- `gentar/dryrun.py` and `gentar/plan.py` are removed. Use
-  `gentar/run.sh --dryrun` and `gentar/run.sh --plan`. The update lists every
-  line in your repository that still names the old files; it does not edit them.
-- `gentar/release-gate.sh` and `gentar/mirror.sh` keep their names and
-  arguments.
-- An edited `run.sh` listed in `[check] allow_drift` is refused, because it has
-  to become the starter. An edited `dryrun.py` or `plan.py` stays, and is said
-  to be unused.
-- An edited workflow stays too. Change its `python3 gentar/plan.py plan` step to
-  `gentar/run.sh --plan` yourself, or the plan job fails.
-- Your scenarios are not changed. If one asserts that a removed file exists, it
-  fails after the move and the update stops, naming the suite. Decide what it
-  should assert now, on the branch `--write --no-check` gives you.
-
-Every job that calls `gentar/run.sh` or `gentar/release-gate.sh` now needs to
-reach gentar's repository, the plan and release jobs included.
+The first update past 0.12.1 also takes gentar's programs out of your
+repository. What that changes and what is left for you to edit:
+[Move from scenario format 1 to 2](format-1-to-2.md).
 
 ## When it refuses
 
