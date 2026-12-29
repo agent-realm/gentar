@@ -39,6 +39,7 @@ if sys.version_info < (3, 11):               # here too: plan.py would restart a
         if shutil.which(candidate):
             os.execvp(candidate, [candidate, os.path.abspath(__file__), *sys.argv[1:]])
 
+sys.dont_write_bytecode = True     # the starter refetches a gentar that a file was added to
 import plan  # noqa: E402  (beside this file)
 from plan import HERE, SCENARIOS, Refuse, _git, tomllib  # noqa: E402
 
