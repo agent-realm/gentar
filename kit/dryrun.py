@@ -366,14 +366,14 @@ def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
     # checking from the harness's own cwd would answer a different
     # question than the arena does. `~` is expanded to the scratch home
     # exactly as check_files expands it to the bench pilot's.
-    for f in verify_files:
+    for i, f in enumerate(verify_files):
         p = f["path"].replace("~", home, 1) if f["path"].startswith("~") else f["path"]
         contains = f.get("contains")
         if contains is None:
             # file-exists
             if sh(f"test -e {shlex.quote(p)}").returncode:
                 fails += 1
-                log.append(f"  file MISSING {f['path']}")
+                log.append(f"  file {i} MISSING {f['path']}")
         else:
             # file-contains — the engine greps, so a file with the wrong
             # contents must fail here too, not just be present (PR #27
@@ -381,7 +381,7 @@ def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
             # matching check_files exactly.
             if sh(f"grep -F -- {shlex.quote(contains)} {shlex.quote(p)}").returncode:
                 fails += 1
-                log.append(f"  file {f['path']} LACKS {contains!r} (or is missing)")
+                log.append(f"  file {i} {f['path']} LACKS {contains!r} (or is missing)")
 
     for i, c in enumerate(verify_commands):
         r = sh(c["command"])

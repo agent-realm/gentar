@@ -575,6 +575,15 @@ class UpdateTest(unittest.TestCase):
         was["problems"], now["problems"] = {"check: a"}, {"check: a", "check: b"}
         self.assertEqual(worse(was, now), ["check: b"])
 
+    def test_a_drift_gate_that_fails_is_a_problem_and_what_it_says_is_not(self):
+        root = self.tmp / "said"
+        (root / "gentar").mkdir(parents=True)
+        (root / "gentar/run.sh").write_text(
+            "echo 'surface: 1 assertion(s) changed or removed, with the reason  x: y'\n"
+            "echo \"surface: problem: 'cmd: a' has no suite\"\necho 'surface: refused: b'\n"
+            "echo 'surface: 1 item(s), 0 with a suite'\necho 'check: FAILED (see above)'\nexit 1\n")
+        ran = self.module().run_check(root, "0" * 40, self.tmp, "x")
+        self.assertEqual(ran["problems"], {"surface: problem: 'cmd: a' has no suite", "surface: refused: b"})
     def test_the_callers_settings_do_not_reach_the_checks(self):
         root = self.tmp / "said"
         (root / "gentar").mkdir(parents=True)

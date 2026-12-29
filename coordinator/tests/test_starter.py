@@ -101,6 +101,25 @@ class StarterTest(unittest.TestCase):
         self.assertIn("first.toml: ALL PASS", r.stdout)     # and the suite saw no GENTAR_KIT_*
         self.assertNotIn(".engine", git(self.repo, "status", "--porcelain", "-uall"))
 
+    def test_check_runs_the_drift_gate_where_it_is_on(self):
+        surface = self.repo / "gentar/surface.toml"
+        surface.write_text('command = "echo env; echo pause"\n[suites]\nenv = "first"\n')
+        r = self.run_it("--check")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("'pause' has no suite and no reason", r.stderr)
+        self.assertIn("first.toml: ALL PASS", r.stdout)         # the rest is still checked
+        surface.write_text(surface.read_text() + '[no_suite]\npause = "why"\n')
+        self.assertIn("2 item(s)", self.ok(self.run_it("--check")).stdout)
+        self.assertIn("2 item(s)", self.ok(self.run_it("--surface")).stdout)
+        self.assertNotIn("damaged", self.ok(self.run_it("--check")).stderr)     # it left nothing in gentar's copy
+
+    def test_check_refuses_a_pin_without_its_format(self):
+        pin = self.repo / "gentar/engine.toml"
+        pin.write_text(pin.read_text().replace("format = 2\n", ""))
+        r = self.run_it("--check")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("these scenarios are format 1, and this gentar reads format 2", r.stderr)
+
     def test_a_pinned_commit_is_fetched_once(self):
         self.ok(self.run_it("--dryrun"))
         self.ok(self.run_it("--dryrun", GENTAR_REPO_URL=str(self.tmp / "gone")))

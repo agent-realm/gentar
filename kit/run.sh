@@ -86,6 +86,7 @@ usage: gentar/run.sh <scenario> [more scenarios...]    run those suites on a ben
        gentar/run.sh --check                            lint, and dry-run every suite: no bench, no Docker
        gentar/run.sh --dryrun [<file>...]               dry-run suites here, in about a second
        gentar/run.sh --plan                             what this CI event should run
+       gentar/run.sh --surface                          the drift gate: every command and setting has a suite or a reason
        gentar/run.sh --review [--since <ref>]           report what the repository gained that no suite mentions
        gentar/run.sh --update [<ref>] [--write]         move to another gentar release
        gentar/run.sh --route                            which routed secrets arrived (names only)
@@ -119,6 +120,7 @@ case "${1:-}" in
   --update)       UPDATE_ONLY=1; shift ;;
   --plan)         exec python3 "$KIT/plan.py" plan ;;
   --dryrun)       shift; exec python3 "$KIT/dryrun.py" "$@" ;;
+  --surface)      exec python3 "$KIT/surface.py" ;;
   --release-gate) shift; exec "$KIT/release-gate.sh" "$@" ;;
   --mirror)       shift; exec "$KIT/mirror.sh" "$@" ;;
   --help|-h)      usage; exit 0 ;;
@@ -461,7 +463,9 @@ arena_unlock() {
 # runner and a pull request's code never reaches the self-hosted one.
 #   1. the engine stages at the pin (and the subject resolves, above);
 #   2. plan.py lint: the policy parses, credential grouping, kit drift;
-#   3. every suite dry-runs (UNVERIFIED-only suites need the arena; they
+#   3. surface.py, with a gentar/surface.toml: every item a user can touch
+#      has a suite or a reason;
+#   4. every suite dry-runs (UNVERIFIED-only suites need the arena; they
 #      are reported, not failed).
 # A fork's pull request cannot fetch a private gentar. The starter says so and
 # skips; once this runs, gentar could be read, and a failure to stage it is one.
@@ -480,6 +484,8 @@ if [ "$CHECK_ONLY" = 1 ]; then
   rc=0
   worst() { [ "$1" = 2 ] && rc=2 || { [ "$rc" = 2 ] || rc=1; }; }
   python3 "$KIT/plan.py" lint "${GENTAR_DIR:-$HERE/.arena}" || worst $?
+  # The drift gate, in a repository that has turned it on (surface.py).
+  if [ -f "$HERE/surface.toml" ]; then python3 "$KIT/surface.py" || worst $?; fi
   # In CI the dry-run refuses a host whose system install dirs are
   # writable (the kit's checks job makes the runner bench-like first);
   # locally it warns.
@@ -797,14 +803,19 @@ if [ "$REVIEW_ONLY" = 1 ]; then
   # were just updated" and the suggested diff would come back empty,
   # which is exactly the reassuring-but-wrong answer this check exists
   # to avoid.
+  # On a branch, the commit it left the default branch at comes first: an
+  # edit to one suite there would otherwise hide what the rest missed.
   # The diff itself is plan.py's (review): testable, and deterministic --
   # git objects at the ref and HEAD, never the working tree.
-  since=${REVIEW_SINCE:-$(git log -1 --format='%H' -- "$HERE"/scenarios/'*.toml' 2>/dev/null || true)}
+  from="where this branch left the default one"
+  since=${REVIEW_SINCE:-$(python3 "$KIT/surface.py" base 2>/dev/null || true)}
+  [ -n "$since" ] || from="the commit that last changed a scenario"
+  since=${since:-$(git log -1 --format='%H' -- "$HERE"/scenarios/'*.toml' 2>/dev/null || true)}
   if [ -z "$since" ]; then
     echo "  scenarios are not committed yet — nothing to diff from (or pass --since <ref>)"
     exit 0
   fi
-  [ -n "$REVIEW_SINCE" ] || echo "  (from the commit that last changed a scenario; --since <ref> for another)"
+  [ -n "$REVIEW_SINCE" ] || echo "  (from $from; --since <ref> for another)"
   python3 "$KIT/plan.py" review "$since" | sed 's/^./  &/'
   exit "${PIPESTATUS[0]}"
 fi

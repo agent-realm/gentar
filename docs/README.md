@@ -23,6 +23,7 @@ job to do. Use the reference when you need every detail of one part.
 | [Measure a judge with fixtures](guides/measure-a-judge-with-fixtures.md) | know that a judged turn answers right before it gates anything |
 | [Debug a red run](guides/debug-a-red-run.md) | turn a failing or refused run into a fix |
 | [Review an adaptation](guides/review-an-adaptation.md) | find what the repo now does that no suite asserts |
+| [Make a missing suite fail the check](guides/drift-gate.md) | stop a new command or setting from landing without a suite |
 | [Move to a newer gentar](guides/update-an-adoption.md) | update a repo's kit, and its scenarios if their format changed |
 | [Pick a bench tier](guides/bench-tiers.md) | see why `sbx` is the 1.0 tier, and what keeps `tart`, `osb` and `daytona` experimental |
 

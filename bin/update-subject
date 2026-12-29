@@ -529,7 +529,7 @@ def run_check(root, sha, tmp, label):
     # No setting of the caller's: one can put another engine under both checks
     # (GENTAR_ENGINE), or have both refused before a suite runs (CI).
     env = {k: v for k, v in clean_env().items()
-           if not k.startswith("GENTAR_") and k not in ("CI", "GITHUB_ACTIONS")}
+           if not k.startswith("GENTAR_") and k not in ("CI", "GITHUB_ACTIONS", "GITHUB_BASE_REF")}
     if not toml_at(root, "HEAD", PIN_FILE).get("ref"):
         env["GENTAR_REF"] = sha        # else the tree's own pin is part of the check
     env.update(GENTAR_REPO_URL=str(ENGINE), GENTAR_LOCK_DIR=str(locks),
@@ -557,7 +557,7 @@ def run_check(root, sha, tmp, label):
         m = VERDICT.match(line)
         if m:
             verdicts[m.group(1)] = m.group(2)
-        elif line.startswith(("plan: ", "dryrun: refusing: ")) or (
+        elif line.startswith(("plan: ", "dryrun: refusing: ", "surface: problem: ", "surface: refused: ")) or (
                 line.startswith("check: ") and line not in ("check: clean", "check: FAILED (see above)")):
             problems.add(line)
     return {"rc": p.returncode, "verdicts": verdicts, "problems": problems, "out": out}

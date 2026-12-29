@@ -223,6 +223,11 @@ with the arena. **The arena cannot go stale**: it is rebuilt from scratch on
 every run, every container is `--rm`, and benches are disposable. What goes
 stale is the *adaptation* — the suites versus what the repo now does.
 
+A repo with `gentar/surface.toml` has the drift gate on
+([guide](docs/guides/drift-gate.md)): `--check` fails on a new item with no
+suite. Write the suite, or put a true reason in the file. Never write a reason
+to get past it.
+
 Start with `gentar/run.sh --review` (`--since <ref>` to diff from a release
 or from the last time you reviewed). It needs no engine, no Docker and no
 bench. It prints what the repo ships that no suite mentions, then a

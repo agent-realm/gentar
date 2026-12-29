@@ -11,7 +11,8 @@ decays with the board still green. Nothing catches that by running.
 ## 1. Run the review
 
 ```bash
-gentar/run.sh --review                    # since the scenarios last changed
+gentar/run.sh --review                    # a branch: since it left the default one;
+                                          # else since the scenarios last changed
 gentar/run.sh --review --since v1.4.0     # since any ref you name
 ```
 

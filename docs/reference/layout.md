@@ -15,7 +15,7 @@ Where each part of the repository lives.
 | `bin/docker-identity` | the run's Docker daemon (socket), and local mode's coordinator uid: rootless 0:0, rootful the user, unknown refused |
 | `bin/update-subject` | moves an adopter to another gentar ref; what `gentar/run.sh --update` runs |
 | `migrations/` | the scenario format's number, and the migration to each new one |
-| `kit/` | the programs a repository's `gentar/run.sh` hands over to: run, plan, dry-run, release gate, mirror |
+| `kit/` | the programs a repository's `gentar/run.sh` hands over to: run, plan, dry-run, drift gate, release gate, mirror |
 | `subject-template/` | what a repository copies: the starter, its pin, and templates for its own files |
 | `subject-template/mirror/` | the kit for a PUBLIC repository: its workflow variant (`public/`) and the private arena mirror's files (`arena/`) |
 | `docs/design.md` | the design of record, with every decision and why |
