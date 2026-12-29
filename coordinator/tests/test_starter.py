@@ -194,6 +194,13 @@ class StarterTest(unittest.TestCase):
             self.assertEqual(git(self.repo / "gentar/.engine" / self.first,
                                  "status", "--porcelain"), "")
 
+    def test_the_spare_copy_of_a_simultaneous_first_run_is_no_damage(self):
+        self.ok(self.run_it("--route"))
+        copy = self.repo / "gentar/.engine" / self.first
+        shutil.copytree(copy, copy / "fetch.abc123")          # where mv puts it, until it is dropped
+        self.assertNotIn("damaged", self.ok(self.run_it("--route")).stderr)
+        self.assertTrue((copy / "fetch.abc123").exists())
+
     def test_a_copy_another_run_just_finished_is_not_deleted(self):
         # `find` runs between "no copy here" and "is it damaged?": a whole other
         # first run happens there, and find itself fails as it may beside one.
