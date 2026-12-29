@@ -25,6 +25,7 @@ job to do. Use the reference when you need every detail of one part.
 | [Review an adaptation](guides/review-an-adaptation.md) | find what the repo now does that no suite asserts |
 | [Make a missing suite fail the check](guides/drift-gate.md) | stop a new command or setting from landing without a suite |
 | [Move to a newer gentar](guides/update-an-adoption.md) | update a repo's kit, and its scenarios if their format changed |
+| [Move from scenario format 1 to 2](guides/format-1-to-2.md) | take gentar's copied programs out of a repo adopted with 0.12.1 or older |
 | [Pick a bench tier](guides/bench-tiers.md) | see why `sbx` is the 1.0 tier, and what keeps `tart`, `osb` and `daytona` experimental |
 
 ## Reference — everything about one part

@@ -187,7 +187,8 @@ means its scenarios change in the same PR, because a scenario asserts
 reality and stale reality fails honestly. A change to the *engine* is a
 deliberate bump: `gentar/run.sh --update` shows it, `--update --write` puts
 it in one commit on a new branch, and a changed scenario format is migrated
-([guide](docs/guides/update-an-adoption.md)). Run the suites, and merge the
+([guide](docs/guides/update-an-adoption.md); from 0.12.1 or older also
+[format 1 to 2](docs/guides/format-1-to-2.md)). Run the suites, and merge the
 bump on its own. Never copy kit files by hand, and never edit one.
 
 ## Running only what a change needs
