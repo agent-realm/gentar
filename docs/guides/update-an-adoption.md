@@ -4,7 +4,7 @@
 your scenarios left as they are.
 
 You find out by running your checks: `gentar/run.sh --check` (every pull
-request runs it) says "gentar v0.13.0 is out; this repository pins v0.12.0".
+request runs it) says "gentar v0.13.0 is out; this repository pins v0.12.1".
 It is a notice and never fails anything.
 
 ## 1. See the change
@@ -19,7 +19,7 @@ count and dry-run verdict before and after, the release notes to read, and
 your own files that still name the old version. It dry-runs every suite
 twice; `--no-check` skips that.
 
-**Pinned to 0.12.0 or older?** Your `run.sh` has no `--update` yet. Run the
+**Pinned to 0.12.1 or older?** Your `run.sh` has no `--update` yet. Run the
 same program from a checkout of gentar:
 
 ```bash
@@ -55,9 +55,9 @@ which side is behind.
 
 ## Leaving the copied layout (format 1 to 2)
 
-Up to 0.12.0 a repository held copies of gentar's programs. Since format 2 it
+Up to 0.12.1 a repository held copies of gentar's programs. Since format 2 it
 holds a short starter, and `gentar/engine.toml` says which gentar to fetch.
-The first update past 0.12.0 makes the move:
+The first update past 0.12.1 makes the move:
 
 - `gentar/dryrun.py` and `gentar/plan.py` are removed. Use
   `gentar/run.sh --dryrun` and `gentar/run.sh --plan`. The update lists every

@@ -6,7 +6,7 @@
     gentar/run.sh --update [<ref>] [--write]              from the adopter
     bin/update-subject --repo <dir> [--to <ref>] [--write]   from a gentar checkout
 
-The second form is for adopters whose run.sh has no --update yet (0.12.0 and
+The second form is for adopters whose run.sh has no --update yet (0.12.1 and
 older). Either way the NEW gentar does the updating, so a fix to this script
 reaches every adopter.
 

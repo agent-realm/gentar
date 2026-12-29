@@ -26,7 +26,7 @@ Adopters pin a release tag, not a branch.
 - **`gentar/run.sh --update [<ref>] [--write]`** moves an adopter to another gentar ref: it
   replaces the kit's files, runs `--check` before and after, and shows the change. `--write`
   puts it in one commit on a new branch; the working files are never touched, and an
-  interrupted update leaves nothing. An edited kit file is refused by name. Adopters on 0.12.0 or
+  interrupted update leaves nothing. An edited kit file is refused by name. Adopters on 0.12.1 or
   older run `bin/update-subject --repo <dir>` from a gentar checkout
   ([guide](docs/guides/update-an-adoption.md)).
 - **The scenario format has a number.** `migrations/FORMAT` is the engine's, `format` in
@@ -72,6 +72,10 @@ Adopters pin a release tag, not a branch.
 - **A mistyped option no longer starts a run.** `gentar/run.sh --updat` was taken for a scenario's
   name: it staged the repository and began building the coordinator image before anything failed.
   An option the kit does not know is now refused (exit 2) with the usage, and `--help` prints it.
+
+## 0.12.1 — 2026-12-28
+
+Release notes: [docs/releases/v0.12.1.md](docs/releases/v0.12.1.md) (what changed and why, how to repair a repository the hook fault changed, upgrade for adopters, verification).
 
 ### Changed
 - **`bin/bench-host-provision` claims the account's arena lock root.** On
