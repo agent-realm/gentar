@@ -90,7 +90,7 @@ sys.path.insert(0, str(ENGINE))
 # The arena itself never reaches any of this: the coordinator image is
 # python:3.12-slim. This is purely about the host-side replay.
 if sys.version_info < (3, 11):
-    for candidate in ("python3.14", "python3.13", "python3.12", "python3.11"):
+    for candidate in (f"python3.{n}" for n in range(19, 10, -1)):
         if shutil.which(candidate):
             os.execvp(candidate, [candidate, os.path.abspath(__file__), *sys.argv[1:]])
     try:
@@ -141,6 +141,23 @@ def _load_hooks() -> None:
 
 
 _load_hooks()
+
+
+def discard(home: str) -> None:
+    """Remove a scratch home, read-only directories in it too: Go's module
+    cache is made of them, and rmtree alone left those homes behind without
+    a word. One that still cannot be removed is said."""
+    for d, subs, _ in os.walk(home):
+        for s in subs:
+            p = os.path.join(d, s)
+            try:
+                if not os.path.islink(p):
+                    os.chmod(p, 0o700)
+            except OSError:
+                pass
+    shutil.rmtree(home, ignore_errors=True)
+    if os.path.exists(home):
+        print(f"dryrun: could not remove the scratch home {home}", file=sys.stderr)
 
 
 def scratch_home() -> str:
@@ -266,6 +283,19 @@ def sealed_path(home: str, hidden: set) -> str:
         out.append(str(shim))
     return os.pathsep.join(out)
 
+def _inset(text: str, limit: int) -> str:
+    """Text shown under a verdict, every line of it indented. Only a verdict
+    and the parts that failed start a line: what reads this output (the
+    update's comparison, the drift gate) must not take a line a command
+    printed for one of them."""
+    return "\n    ".join(text.strip()[:limit].splitlines())
+
+
+def _line(text) -> str:
+    """A reason or a pattern from the suite, on one line for the same cause."""
+    return " ".join(str(text).split())
+
+
 def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
     # A suite that does not parse is a failure of that suite, reported, and
     # the sweep goes on: a traceback here ended the whole sweep, and every
@@ -273,7 +303,7 @@ def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
     try:
         sc = TomlScenario(path)
     except Exception as exc:
-        print(f"{path.name}: FAILURE (does not parse: {type(exc).__name__}: {exc})")
+        print(f"{path.name}: FAILURE (does not parse: {type(exc).__name__}: {_line(exc)})")
         return 1
     if sc.credentials:
         print(f"{path.name}: SKIPPED (declares credentials; needs a real agent)")
@@ -290,7 +320,7 @@ def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
         r = sh(step)
         if r.returncode:
             fails += 1
-            log.append(f"  step {i} EXIT {r.returncode}\n    {step[:160]}\n    {(r.stderr or r.stdout).strip()[:300]}")
+            log.append(f"  step {i} EXIT {r.returncode}\n    {_inset(step, 160)}\n    {_inset(r.stderr or r.stdout, 300)}")
 
     unreplayed: list[str] = []
     judged_turns = any(isinstance(t, dict) and "judge" in t for t in sc.turns)
@@ -355,7 +385,7 @@ def run_one(path: Path, env: dict, home: str, workspace: str) -> int:
         if not ok:
             fails += 1
             want = f"  (wanted {c['contains']!r})" if "contains" in c else ""
-            log.append(f"  verify {i} FAIL{want}\n    {c['command'][:180]}\n    {(r.stdout + r.stderr).strip()[:300] or '(no output)'}")
+            log.append(f"  verify {i} FAIL{want}\n    {_inset(c['command'], 180)}\n    {_inset(r.stdout + r.stderr, 300) or '(no output)'}")
 
     if getattr(sc, "self_report", False):
         # [verify] self_report: the bench's OTLP span must reach the arena's
@@ -430,7 +460,7 @@ def drive(sc, env, cwd, log, unreplayed) -> int:
                 os.write(fd, (t.get("send", "") + "\n").encode())
                 buf = ""   # consumed, so the next turn matches a fresh prompt
             if not ok:
-                log.append(f"  turn {i} answer /{t['prompt']}/: prompt never appeared")
+                log.append(f"  turn {i} answer /{_line(t['prompt'])}/: prompt never appeared")
         elif kind == "expect" and "judge" in t:
             # A judged expect asks a judge about the screen — only in the
             # arena. It must not crash here (it has no `pattern`) and must
@@ -441,7 +471,7 @@ def drive(sc, env, cwd, log, unreplayed) -> int:
         elif kind == "expect":
             ok = pump(t["pattern"], t.get("timeout", 60))
             if not ok:
-                log.append(f"  turn {i} expect /{t['pattern']}/: pattern never appeared")
+                log.append(f"  turn {i} expect /{_line(t['pattern'])}/: pattern never appeared")
         else:
             # `pick` (navigate a picker by ❯ cursor line), `key` (raw key
             # events) and `abort` (the danger gate) need the real driver.
@@ -607,14 +637,14 @@ def main() -> int:
                 if not why:
                     raise ValueError("bench_only names no reason")
             except Exception as exc:
-                print(f"{p.name}: FAILURE (bench only, but the scenario does not parse: {exc})")
+                print(f"{p.name}: FAILURE (bench only, but the scenario does not parse: {_line(exc)})")
                 fails += 1
-                shutil.rmtree(home, ignore_errors=True)
+                discard(home)
                 continue
-            print(f"{p.name}: UNVERIFIED (bench only: {why})")
+            print(f"{p.name}: UNVERIFIED (bench only: {_line(why)})")
             if os.environ.get("GENTAR_DRYRUN_UNVERIFIED") != "ok":
                 fails += 1
-            shutil.rmtree(home, ignore_errors=True)
+            discard(home)
             continue
         # A suite that does not parse (not TOML, no usable [scenario], a
         # schema error) fails in run_one whatever it declares, so nothing is
@@ -640,7 +670,7 @@ def main() -> int:
             except Exception:
                 import traceback
                 print(f"{p.name}: FAILURE (stager for template {tpl} raised)")
-                print(traceback.format_exc().rstrip())
+                print("    " + _inset(traceback.format_exc(), 20000))
                 print(f"  scratch home kept for inspection: {home}")
                 fails += 1
                 continue
@@ -649,7 +679,7 @@ def main() -> int:
                       "the dry-run cannot)")
                 if os.environ.get("GENTAR_DRYRUN_UNVERIFIED") != "ok":
                     fails += 1
-                shutil.rmtree(home, ignore_errors=True)
+                discard(home)
                 continue
         hidden = set(os.listdir(bindir)) | set(HIDE_FROM_PATH)
         env["PATH"] = sealed_path(home, hidden)
@@ -658,7 +688,7 @@ def main() -> int:
         if failed:
             print(f"  scratch home kept for inspection: {home}")
         else:
-            shutil.rmtree(home, ignore_errors=True)
+            discard(home)
     return 1 if fails else 0
 
 

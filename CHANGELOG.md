@@ -22,6 +22,34 @@ Adopters pin a release tag, not a branch.
 
 ## Unreleased
 
+### Added
+- **`gentar/run.sh --update [<ref>] [--write]`** moves an adopter to another gentar ref: it
+  replaces the kit's files, runs `--check` before and after, and shows the change. `--write`
+  puts it in one commit on a new branch; the working files are never touched, and an
+  interrupted update leaves nothing. An edited kit file is refused by name. Adopters on 0.12.1 or
+  older run `bin/update-subject --repo <dir>` from a gentar checkout
+  ([guide](docs/guides/update-an-adoption.md)).
+- **The scenario format has a number.** `migrations/FORMAT` is the engine's, `format` in
+  `gentar/engine.toml` the adopter's, and 1 without that file. A run whose two numbers differ is
+  refused, naming the side that is behind. A release that raises it ships the migration
+  `--update` runs, and frozen suites hold every release to the current number. A migration may
+  not change what a file says unless it declares it, and every declared change is printed.
+- **`--check` says when a newer gentar release is out.** A notice; it never fails.
+
+Kit files changed: `run.sh`, `plan.py`, `dryrun.py`.
+
+### Fixed
+- **The dry-run removes its scratch homes when they hold read-only directories.** Go's module
+  cache is made of them, and each such home stayed in the temp directory without a word. One that
+  still cannot be removed is named.
+- **The dry-run indents every line it quotes.** The text of a failed step and what it printed were
+  indented on their first line only, so a line a command printed could be read as another suite's
+  verdict by what reads this output. Kit file: `gentar/dryrun.py`.
+- **The kit's programs find a python newer than 3.14.** Where `python3` is older than 3.11 they
+  restart under a newer one on PATH, and the names they tried ended at `python3.14`. They now try
+  `python3.19` down to `python3.11`. Kit files: `gentar/plan.py`, `gentar/dryrun.py`, and
+  `route.py` in an arena mirror.
+
 ## 0.12.1 — 2026-12-28
 
 Release notes: [docs/releases/v0.12.1.md](docs/releases/v0.12.1.md) (what changed and why, how to repair a repository the hook fault changed, upgrade for adopters, verification).

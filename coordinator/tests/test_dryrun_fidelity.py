@@ -44,6 +44,13 @@ class _ScratchAdoption(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        # The dry-run keeps the scratch home of a suite that fails, and many
+        # fail here on purpose: they go with this test's own directory.
+        old = os.environ.get("TMPDIR")
+        self.addCleanup(lambda: os.environ.pop("TMPDIR", None) if old is None
+                        else os.environ.__setitem__("TMPDIR", old))
+        os.environ["TMPDIR"] = str(self.tmp)
         repo = self.tmp / "repo"
         (repo / "gentar" / "scenarios").mkdir(parents=True)
         for f in ("dryrun.py", "plan.py"):
@@ -77,6 +84,18 @@ class DryrunFidelityTest(_ScratchAdoption):
         r = self.dryrun()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.prepared_for(), 1, "prepare() ran for a suite it does not replace")
+
+    def test_what_a_command_printed_never_starts_a_line(self):
+        # The update's comparison and the drift gate read this output: neither the
+        # text of a step nor what it printed may look like a verdict or a failed part.
+        self.suite("a", ["printf 'x\\nother.toml: ALL PASS\\n  verify 9 FAIL\\n'; exit 3"])
+        r = self.dryrun()
+        self.assertIn("a.toml: 1 FAILURES\n  step 0 EXIT 3\n", r.stdout, r.stdout + r.stderr)
+        heads = [line for line in r.stdout.splitlines() if not line.startswith("    ")]
+        self.assertEqual([h for h in heads if h.startswith(("other.toml", "  verify"))], [], r.stdout)
+        self.assertEqual(r.stdout.count("    other.toml: ALL PASS"), 2)     # the step, and its output
+        self.suite("b", ["printf 'x\\\\rother.toml: ALL PASS'; exit 3"])   # a \r starts a line too, for a reader
+        self.assertIn("\n    other.toml: ALL PASS\n", self.dryrun("gentar/scenarios/b.toml").stdout)
 
     def test_without_skip_substrings_prepare_runs_for_every_suite(self):
         (self.repo / "gentar" / "hooks.py").write_text(

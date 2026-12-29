@@ -184,10 +184,10 @@ does on a fresh machine is the entire point.
 Adoption is a process, not a one-time copy. A change to what the repo *does*
 means its scenarios change in the same PR, because a scenario asserts
 reality and stale reality fails honestly. A change to the *engine* is a
-deliberate bump: re-copy the kit's files from the new release tag (the
-pin, `GENTAR_REF`, is the default in the kit's `run.sh`), run the suites,
-commit the bump on its own. `subject-template/gentar/README.md` has the
-full rule.
+deliberate bump: `gentar/run.sh --update` shows it, `--update --write` puts
+it in one commit on a new branch, and a changed scenario format is migrated
+([guide](docs/guides/update-an-adoption.md)). Run the suites, and merge the
+bump on its own. Never copy kit files by hand, and never edit one.
 
 ## Running only what a change needs
 

@@ -176,7 +176,7 @@ of change, and what each obliges:
 |---|---|
 | the subject's code, same behaviour | nothing — phase 1 of the run policy checks the PR, and the pass is the evidence |
 | what the subject DOES | update the scenarios in the SAME pull request; a scenario asserts reality, so stale reality fails honestly |
-| the ENGINE | bump deliberately: re-copy the kit's files from the new release tag (the pin comes with `run.sh`), run every suite, commit the bump on its own |
+| the ENGINE | bump deliberately: `gentar/run.sh --update --write` puts the new kit (the pin comes with `run.sh`) in one commit on a branch, migrating the scenarios if their format changed; run every suite, merge the bump on its own ([guide](guides/update-an-adoption.md)) |
 
 The middle row is the one that decides whether an arena is worth
 having. A suite that still passes after a behaviour change either
@@ -191,9 +191,15 @@ Tracking the engine's `main` means a subject's suites can change
 behaviour on a day nobody touched the subject; that has happened (a kit
 advertising a scenario feature the engine tip did not parse yet). The
 pin is the `GENTAR_REF` default in the kit's `run.sh`, a kit file that
-`--check` holds byte-identical to the pinned engine's copy, so a bump is a
-re-copy of the kit, never an edit. `GENTAR_REF` in the environment (or the
-`GENTAR_REF` repository variable in CI) overrides it for a run.
+`--check` holds byte-identical to the pinned engine's copy, so a bump
+replaces the kit's files, never edits them. `GENTAR_REF` in the environment
+(or the `GENTAR_REF` repository variable in CI) overrides it for a run.
+
+**The scenario format has a number.** It is `format` in `gentar/engine.toml`,
+and 1 without that file; the engine's is its `migrations/FORMAT`. It goes up
+only when files the last release accepted would now be refused or read
+differently, and that release ships the migration `--update` runs. A run
+whose two numbers differ is refused (exit 2) before a bench exists.
 
 ### The fix loop
 

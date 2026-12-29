@@ -27,7 +27,7 @@ import shutil
 import sys
 
 if sys.version_info < (3, 11):               # no tomllib: a newer python, or tomli
-    for candidate in ("python3.14", "python3.13", "python3.12", "python3.11"):
+    for candidate in (f"python3.{n}" for n in range(19, 10, -1)):
         if shutil.which(candidate):
             os.execvp(candidate, [candidate, os.path.abspath(__file__), *sys.argv[1:]])
     try:

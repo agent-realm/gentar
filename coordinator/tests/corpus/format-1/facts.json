@@ -1,0 +1,93 @@
+{
+ "01-hello-oracle--example-hello-oracle.toml": {
+  "assertions": 1,
+  "steps": 1,
+  "turns": 0,
+  "actions": 0,
+  "judged": false
+ },
+ "02-verify-files-and-commands--example-verify.toml": {
+  "assertions": 4,
+  "steps": 3,
+  "turns": 0,
+  "actions": 0,
+  "judged": false
+ },
+ "03-scripted-driver--example-scripted.toml": {
+  "assertions": 1,
+  "steps": 1,
+  "turns": 3,
+  "actions": 0,
+  "judged": false
+ },
+ "04-credentials--example-agent.toml": {
+  "assertions": 1,
+  "steps": 0,
+  "turns": 0,
+  "actions": 0,
+  "judged": false
+ },
+ "05-judged-expect--example-judged.toml": {
+  "assertions": 2,
+  "steps": 2,
+  "turns": 2,
+  "actions": 0,
+  "judged": true
+ },
+ "06-goal-pilot--example-goal.toml": {
+  "assertions": 2,
+  "steps": 2,
+  "turns": 0,
+  "actions": 5,
+  "judged": true
+ },
+ "07-rates-and-soft-checks--example-rates.toml": {
+  "assertions": 3,
+  "steps": 2,
+  "turns": 0,
+  "actions": 5,
+  "judged": true
+ },
+ "08-full-subject--example-full-install.toml": {
+  "assertions": 1,
+  "steps": 2,
+  "turns": 0,
+  "actions": 0,
+  "judged": false
+ },
+ "08-full-subject--example-full-upgrade.toml": {
+  "assertions": 2,
+  "steps": 4,
+  "turns": 0,
+  "actions": 0,
+  "judged": false
+ },
+ "09-public-repo-mirror--example-reads-its-service.toml": {
+  "assertions": 0,
+  "steps": 1,
+  "turns": 0,
+  "actions": 0,
+  "judged": false
+ },
+ "10-self-report--example-self-report.toml": {
+  "assertions": 2,
+  "steps": 1,
+  "turns": 0,
+  "actions": 0,
+  "judged": false
+ },
+ "template--first-suite.toml": {
+  "assertions": 1,
+  "steps": 1,
+  "turns": 0,
+  "actions": 0,
+  "judged": false
+ },
+ "every-turn-type.toml": {
+  "assertions": 2,
+  "steps": 1,
+  "turns": 5,
+  "actions": 0,
+  "judged": false
+ }
+}
