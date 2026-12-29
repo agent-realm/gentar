@@ -20,8 +20,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-KIT = Path(__file__).resolve().parents[2] / "subject-template"
-RUN = KIT / "gentar" / "run.sh"
+from tests.kit import KIT, copy_kit
+
+RUN = KIT / "run.sh"
 
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "docker $*" >> "$DOCKER_LOG"
@@ -36,7 +37,7 @@ class ArenaLockTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         repo = self.tmp / "repo"
-        shutil.copytree(KIT / "gentar", repo / "gentar")
+        copy_kit(repo / "gentar")
         toml = repo / "gentar" / "scenarios" / "first-suite.toml"
         toml.write_text(toml.read_text().replace('"REPLACE-ME"', '"lockrepo"'))
         self.repo = repo

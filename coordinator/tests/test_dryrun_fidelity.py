@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "subject-template" / "gentar"
+KIT = ROOT / "kit"
 ENGINE = ROOT / "coordinator"
 
 SUITE = """[scenario]

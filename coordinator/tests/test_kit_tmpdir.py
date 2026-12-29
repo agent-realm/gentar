@@ -15,7 +15,7 @@ from pathlib import Path
 
 from tests.test_dryrun_fidelity import KIT, _ScratchAdoption
 
-WORKFLOW = KIT.parent / ".github" / "workflows" / "gentar-arena.yml"
+WORKFLOW = KIT.parent / "subject-template" / ".github" / "workflows" / "gentar-arena.yml"
 
 
 @unittest.skipUnless(WORKFLOW.exists(), "the kit is not in the image build context")

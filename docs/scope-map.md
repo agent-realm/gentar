@@ -145,8 +145,8 @@ spans in ClickHouse outlive it.
 **Source of truth — GitHub.** The `gentar` repo is the arena itself; it is never
 vendored into a subject. In central mode the scenarios and the subject clones live
 here. In own-arena mode the subject repo contributes its own `gentar/` directory, and
-`run.sh` clones gentar into the gitignored `gentar/.arena/` at run time — so the arena
-version is a run-time choice (`GENTAR_REF`), not a committed dependency.
+`run.sh` fetches gentar at run time (its programs into `gentar/.engine/`, the arena into
+`gentar/.arena/`, both kept out of git) — what is committed is the pin, `gentar/engine.toml`.
 
 **Runner machine.** A GitHub Actions self-hosted runner is a long-lived worker process.
 It polls, claims one job, runs it, goes back to polling. Inside a job it brings up the

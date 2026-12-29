@@ -36,7 +36,19 @@ Adopters pin a release tag, not a branch.
   not change what a file says unless it declares it, and every declared change is printed.
 - **`--check` says when a newer gentar release is out.** A notice; it never fails.
 
-Kit files changed: `run.sh`, `plan.py`, `dryrun.py`.
+### Changed for adopters (scenario format 2)
+- **gentar's code leaves the repositories that use it.** `gentar/run.sh` is now a short starter:
+  it reads `gentar/engine.toml` (release tag, commit id, format), fetches that gentar once into
+  `gentar/.engine/` and hands over to its `kit/`. About 3,000 copied lines go, and an ordinary
+  update changes only the pin. A release tag that was moved is refused. `gentar/dryrun.py` and
+  `gentar/plan.py` are gone: use `gentar/run.sh --dryrun` and `--plan`. Scenarios are not changed.
+  `gentar/run.sh --update`, or `bin/update-subject` from 0.12.0 and older, makes the move
+  ([guide](docs/guides/update-an-adoption.md)).
+- **`gentar/run.sh` is safe in a git hook.** In a linked worktree's hook git names the repository
+  being committed to, and 0.12.0's `--check` and `--stage-engine` changed that repository's `origin`
+  to gentar's address and gave it gentar's tags. If yours ran there, look at `git remote -v`.
+- The workflow's plan job fetches gentar too, so a private gentar's deploy key is used there as
+  well, and removed at the end of the job.
 
 ### Fixed
 - **The dry-run removes its scratch homes when they hold read-only directories.** Go's module
@@ -49,6 +61,9 @@ Kit files changed: `run.sh`, `plan.py`, `dryrun.py`.
   restart under a newer one on PATH, and the names they tried ended at `python3.14`. They now try
   `python3.19` down to `python3.11`. Kit files: `gentar/plan.py`, `gentar/dryrun.py`, and
   `route.py` in an arena mirror.
+- **A mistyped option no longer starts a run.** `gentar/run.sh --updat` was taken for a scenario's
+  name: it staged the repository and began building the coordinator image before anything failed.
+  An option the kit does not know is now refused (exit 2) with the usage, and `--help` prints it.
 
 ## 0.12.1 — 2026-12-28
 

@@ -14,18 +14,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.kit import copy_kit
+
 ROOT = Path(__file__).resolve().parents[2]
 KIT = ROOT / "subject-template"
 
 
-@unittest.skipUnless((KIT / "gentar" / "run.sh").exists() and (ROOT / ".git").exists(),
+@unittest.skipUnless((ROOT / "kit" / "run.sh").exists() and (ROOT / ".git").exists(),
                      "needs a checkout (the kit is not in the image build context)")
 class CheckExitTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         repo = self.tmp / "repo"
-        shutil.copytree(KIT / "gentar", repo / "gentar")
+        copy_kit(repo / "gentar")
         toml = repo / "gentar" / "scenarios" / "first-suite.toml"
         toml.write_text(toml.read_text().replace('"REPLACE-ME"', '"checkexit"'))
         self.repo = repo

@@ -25,7 +25,7 @@ workflow:
 | 2 | **Suites** | `gentar/scenarios/*.toml` — install *decisions* + reality assertions, never scripts | `first-suite.toml`, fully commented |
 | 3 | **Credentials** | `credentials = [names]` per suite — env var NAMES; entries are alternatives, a list entry is an all-of group; none = oracle suite | none (first-suite is credential-less) |
 | 4 | **Trigger** | `.github/workflows/gentar-arena.yml` (own arena, kept byte-identical to the kit; the central arena's dispatch job is retired) | own-arena workflow: PRs, push to main, tags, dispatch — what each runs is the run policy's |
-| 5 | **Engine pin** | the `GENTAR_REF` default in the kit's `run.sh`; `GENTAR_REF` in the environment overrides it for a run | `v0.12.1` — a release tag, bumped deliberately, with `gentar/run.sh --update` |
+| 5 | **Engine pin** | `gentar/engine.toml`: the release tag and its commit id; `GENTAR_REF` in the environment overrides it for a run | the newest release, bumped deliberately, with `gentar/run.sh --update` |
 | 6 | **Run policy** | `gentar/policy.toml` — phase 1 on PRs and main pushes, phase 2 (full regression) on dispatch / `arena` / `v*-rc*`, releases gated by `gentar/release-gate.sh` | PRs bench-free (`bench = "off"`), empty floor, gate on |
 | 7 | **Dry-run hooks** | `gentar/hooks.py` — `prepare()`, `HIDE_FROM_PATH`, `SKIP_STEP_SUBSTR` | no-ops |
 | 8 | **Telemetry destination** | `GENTAR_OTLP_EXPORT` + `GENTAR_OTLP_KEY` — repository secrets in CI, the environment locally; both or neither | unset: nothing leaves the arena |
@@ -57,7 +57,7 @@ kit assumes the engine and the subject share an owner.
 Nine steps. Each states the command and what you should observe; if an
 observation does not match, stop there — the later steps assume it.
 
-### 1. Copy the kit
+### 1. Copy the starter
 
 From a checkout of the engine repo, into your repo:
 
@@ -66,19 +66,23 @@ cp -R subject-template/gentar  /path/to/your-repo/gentar
 cp -R subject-template/.github /path/to/your-repo/.github   # merge if you have one
 ```
 
-Observe: `your-repo/gentar/` contains `run.sh`, `dryrun.py`, `plan.py`,
+Observe: `your-repo/gentar/` contains `run.sh`, `engine.toml`,
 `release-gate.sh`, `mirror.sh`, `policy.toml`, `hooks.py`,
 `scenarios/first-suite.toml`, `.gitignore`, `README.md`, and
 `your-repo/.github/workflows/gentar-arena.yml` exists.
 
-Five of those are the kit's and stay **byte-identical** to the pinned
-engine's copies: `run.sh`, `dryrun.py`, `plan.py`, `release-gate.sh` and
-`mirror.sh`, plus the workflow. `gentar/run.sh --check` fails when one
-differs, so an engine bump replaces them (`run.sh --update`), never merges. Everything a repo
-adapts lives in files that are its own: `scenarios/`, `policy.toml`,
-`hooks.py`, and repository variables.
+gentar's code is not among them. `run.sh` is a short starter: it reads
+`engine.toml`, fetches that gentar once into `gentar/.engine/` and hands
+over to it. `release-gate.sh` and `mirror.sh` go through it.
 
-`gentar/.gitignore` keeps `reports/`, `.arena/` and `.env` out of git.
+Those three and the workflow are the kit's and stay **byte-identical** to
+the pinned gentar's copies: `gentar/run.sh --check` fails when one differs,
+and `run.sh --update` replaces them. Everything a repo adapts lives in files
+that are its own: `scenarios/`, `policy.toml`, `hooks.py`, and repository
+variables.
+
+`gentar/.gitignore` keeps `reports/`, `.arena/` and `.env` out of git
+(`.engine/` keeps itself out).
 Check it landed — those three carry run output, a whole engine checkout,
 and possibly a bench key:
 
@@ -120,10 +124,10 @@ gentar/run.sh --stage-engine
 ```
 
 Clones the engine into `gentar/.arena`, checks out the pinned
-`GENTAR_REF`, and seeds the arena's `.env` from its `.env.example`. No
+commit, and seeds the arena's `.env` from its `.env.example`. No
 Docker, no bench — this is a git operation.
 
-Observe: `engine staged: …/gentar/.arena @ v0.12.1 (<sha>)` and a path to
+Observe: `engine staged: …/gentar/.arena @ <tag> (<sha>)` and a path to
 the arena env file.
 
 **The seeded `.env` holds placeholders, not a working config — edit it
@@ -163,7 +167,7 @@ resolves, and refuses with exit 2 naming the path if it is unreadable.
 ### 4. Dry-run the template suite
 
 ```bash
-gentar/dryrun.py
+gentar/run.sh --dryrun
 ```
 
 Replays every suite's steps, driver turns and assertions in a scratch
@@ -236,7 +240,7 @@ Keep or delete the template suite. Then repeat steps 4 and 5 for the new
 suite:
 
 ```bash
-gentar/dryrun.py gentar/scenarios/<your-suite>.toml
+gentar/run.sh --dryrun gentar/scenarios/<your-suite>.toml
 gentar/run.sh <your-suite>
 ```
 
@@ -303,32 +307,27 @@ a commit from a fork: whoever wrote it gets your runner and its secrets.
 
 ### 8. Pin the engine
 
-`run.sh` defaults `GENTAR_REF` to a **release tag**, not a branch. The
+`gentar/engine.toml` pins a **release tag**, not a branch. The
 engine is a separate repo on its own cycle: tracking `main` means your
 suites can change behaviour on a day nobody touched your code. That is
 not hypothetical — this kit once advertised a scenario feature the
 engine's tip did not parse yet, and adopters saw a load error they had
 not caused.
 
-The pin is the `GENTAR_REF` default in the kit's `run.sh`. Check what you
-are pinned to, and what exists:
+A fresh copy names the tag and leaves `commit` empty. Run the check:
 
 ```bash
-grep -n '^REF=' gentar/run.sh                      # the pin in force
-git -C gentar/.arena fetch -q --tags origin        # what the engine offers
-git -C gentar/.arena tag -l 'v*' | sort -V | tail -5
+gentar/run.sh --check
 ```
 
-Observe: one `REF=${GENTAR_REF:-<tag>}` line, and the available release
-tags. An empty tag list means the engine has published none yet — pin a
-SHA instead, never a branch.
+Observe: it fails with `engine.toml: no commit for <tag>` and the line to
+write. Put that line in `gentar/engine.toml`. From then on a tag that was
+moved to other code is refused instead of followed.
 
 To move, run `gentar/run.sh --update` (it shows the change) and then
-`gentar/run.sh --update --write` (one commit on a new branch). It replaces
-`run.sh`, `dryrun.py`, `plan.py`, `release-gate.sh`, `mirror.sh` and the
-workflow with the new tag's, whose `run.sh` carries the new pin
-([guide](../docs/guides/update-an-adoption.md)). Never edit the default in your copy:
-`--check` fails on a kit file that differs from the pinned engine's.
+`gentar/run.sh --update --write` (one commit on a new branch). It changes
+the pin in `engine.toml`, and the starter files and the workflow in releases
+that touch them ([guide](../docs/guides/update-an-adoption.md)).
 Run your suites, and commit the bump as its own change with the result in
 the message. `GENTAR_REF=main` (or a `GENTAR_REF` repository variable in
 CI) stays available per-run for anyone tracking the engine deliberately.
@@ -412,11 +411,11 @@ is a usage error to fix in the invocation, never a red test.
   disk, not what is committed. Only the files git would ship are staged
   (tracked, plus untracked files git does not ignore), so a gitignored
   `.env` or build output stays on your machine, as it would in CI.
-- **A fresh checkout is not a fresh engine.** `run.sh` re-fetches
-  `GENTAR_REF` *and rebuilds the coordinator image* every run. The
+- **A fresh checkout is not a fresh engine.** gentar re-fetches the
+  pinned ref *and rebuilds the coordinator image* every run. The
   compose service is `build: ./coordinator`, so without the rebuild
   `docker compose run` reuses a cached image — and on a long-lived
-  runner that image drifts months behind the source while `GENTAR_REF`
+  runner that image drifts months behind the source while the pin
   looks perfectly honoured. Do not delete the build step to save time.
 - **Secrets travel by name only.** Credential VALUES reach the bench as
   env vars on a throwaway; spans and reports carry the names a run
@@ -434,9 +433,8 @@ subject-template/
   gentar/                          # → <your-repo>/gentar/
     README.md                      # subject-side doc (fill in the tables)
     scenarios/first-suite.toml     # every field, commented
-    run.sh                         # stage, run, report; --check --plan --down
-    dryrun.py                      # bench-less replay (~1s)
-    plan.py                        # the run policy's only reader
+    engine.toml                    # which gentar: tag, commit, scenario format
+    run.sh                         # the starter: fetches that gentar, runs it
     release-gate.sh                # may this commit be released?
     mirror.sh                      # phase 2 in the arena mirror (public repos)
     policy.toml                    # YOURS: which suites run when
@@ -444,3 +442,5 @@ subject-template/
     .gitignore                     # reports/ .arena/ .env
   .github/workflows/gentar-arena.yml   # → your workflows dir
 ```
+
+The programs themselves are in [`kit/`](../kit/) and are never copied.

@@ -14,6 +14,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.kit import copy_kit
+
 ROOT = Path(__file__).resolve().parents[2]
 KIT = ROOT / "subject-template"
 
@@ -30,7 +32,7 @@ def git(repo, *args):
                           text=True, check=True).stdout.strip()
 
 
-@unittest.skipUnless((KIT / "gentar" / "run.sh").exists(),
+@unittest.skipUnless((ROOT / "kit" / "run.sh").exists(),
                      "needs a checkout (the kit is not in the image build context)")
 class ReviewSinceTest(unittest.TestCase):
 
@@ -38,7 +40,7 @@ class ReviewSinceTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         r = self.repo = self.tmp / "repo"
-        shutil.copytree(KIT / "gentar", r / "gentar")
+        copy_kit(r / "gentar")
         shutil.rmtree(r / "gentar" / "scenarios")
         (r / "gentar" / "scenarios").mkdir()
         (r / "gentar" / "scenarios" / "first-suite.toml").write_text(SUITE)

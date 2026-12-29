@@ -3,9 +3,9 @@
 # Copyright 2026 Ramazan Polat
 """Run an own-arena scenario locally, without a bench.
 
-    gentar/dryrun.py gentar/scenarios/first-suite.toml
-    gentar/dryrun.py gentar/scenarios/*.toml        # sweep
-    gentar/dryrun.py                                # every suite
+    gentar/run.sh --dryrun gentar/scenarios/first-suite.toml
+    gentar/run.sh --dryrun gentar/scenarios/*.toml        # sweep
+    gentar/run.sh --dryrun                                # every suite
 
 Why this exists: a scenario is shell, and shell in TOML is three levels of
 quoting deep. The arena is the only thing that ever runs these, at the cost
@@ -29,7 +29,7 @@ turns is checked. A failing step, or a failing turn replayed before a `pick`,
 [scenario] is UNVERIFIED too, with its reason, and is not run
 (GENTAR_DRYRUN_BENCH_ONLY=run runs it).
 
-The adaptations live in gentar/hooks.py (yours; this file is the kit's):
+The adaptations live in the repository's gentar/hooks.py:
 
   prepare(env)      called per suite — for the suites with a step matching
                     SKIP_STEP_SUBSTR, or every suite when that is empty;
@@ -51,23 +51,27 @@ the scratch HOME always has a stub `claude` on PATH, and a default bench has
 none. A suite that depends on an agent EXISTING must put the stub on PATH
 itself rather than inherit it from this harness.
 
-Needs a checkout of the engine for its scenario parser (no Docker, no
-bench): `gentar/run.sh --stage-engine` once, or GENTAR_ENGINE pointing
-at an existing one.
+Uses the scenario parser of the gentar it belongs to (no Docker, no bench),
+or the one GENTAR_ENGINE points at.
 """
 import os, pty, re, select, shlex, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+# This file is in gentar's checkout; the repository names itself (its
+# starter sets GENTAR_ADOPTION), and the suites must not see that.
+KIT = Path(__file__).resolve().parent
+_adoption = os.environ.pop("GENTAR_ADOPTION", None)
+for _k in ("GENTAR_KIT_REF", "GENTAR_KIT_COMMIT"):
+    os.environ.pop(_k, None)
+_here = Path(_adoption) if _adoption else KIT        # <repo>/gentar
+REPO = _here.parent
 # The engine supplies the scenario PARSER, so a dry run needs a checkout
 # of it — not a bench, not Docker. Resolution order: an explicit
-# override, then the pinned clone run.sh maintains at gentar/.arena, so
-# the parser that validates a suite here is the same version the arena
-# will run it with. `gentar/run.sh --stage-engine` creates that clone
-# without spending a bench.
+# override, then the checkout this file is part of, so the parser that
+# validates a suite here is the same version the arena will run it with.
 _engine_env = os.environ.get("GENTAR_ENGINE")
-_here = Path(__file__).resolve().parent
-ENGINE = Path(_engine_env) if _engine_env else _here / ".arena/coordinator"
+ENGINE = Path(_engine_env) if _engine_env else (
+    KIT.parent / "coordinator" if _here != KIT else KIT / ".arena/coordinator")
 if not ENGINE.exists():
     print(f"gentar engine not found at {ENGINE}\n"
              "  stage it once:  gentar/run.sh --stage-engine\n"
@@ -75,6 +79,7 @@ if not ENGINE.exists():
              "GENTAR_ENGINE=/path/to/gentar/coordinator gentar/dryrun.py",
           file=sys.stderr)
     sys.exit(2)                                 # a refusal, not a failure
+sys.dont_write_bytecode = True     # the starter refetches a gentar that a file was added to
 sys.path.insert(0, str(ENGINE))
 
 # tomllib is 3.11+, and stock macOS still ships 3.9 — so the cheap check an
@@ -92,6 +97,8 @@ sys.path.insert(0, str(ENGINE))
 if sys.version_info < (3, 11):
     for candidate in (f"python3.{n}" for n in range(19, 10, -1)):
         if shutil.which(candidate):
+            if _adoption:
+                os.environ["GENTAR_ADOPTION"] = _adoption
             os.execvp(candidate, [candidate, os.path.abspath(__file__), *sys.argv[1:]])
     try:
         import tomli  # noqa: F401  — imported for the check; the parser imports it
@@ -109,11 +116,8 @@ if sys.version_info < (3, 11):
 
 from gentar.toml_scenario import TomlScenario
 
-# The three adaptation hooks live in gentar/hooks.py, which is YOURS; this
-# file is the kit's and stays byte-identical to it (`gentar/run.sh --check`
-# compares), so an engine bump is a plain re-copy. The defaults below apply
-# when hooks.py is absent or leaves a name out. (0.3.x adopters edited these
-# in place: move them into hooks.py.)
+# The three adaptation hooks live in the repository's gentar/hooks.py. The
+# defaults below apply when it is absent or leaves a name out.
 SKIP_STEP_SUBSTR = ()
 HIDE_FROM_PATH = ()
 TEMPLATES = {}
@@ -189,7 +193,7 @@ def stage_subject(workspace: str) -> None:
     two made a repo file named `.config/tool` satisfy a `~/.config/tool`
     assertion before any step created it (PR #27 review).
     """
-    r = subprocess.run([sys.executable, str(_here / "plan.py"), "stage-tree",
+    r = subprocess.run([sys.executable, str(KIT / "plan.py"), "stage-tree",
                         str(REPO), workspace], stdout=subprocess.DEVNULL,
                        stderr=subprocess.PIPE, text=True)
     if r.returncode != 0:

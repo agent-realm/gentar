@@ -16,9 +16,11 @@ to put to the pilot.
 - **python 3.11+** on the machine you run from, for the local dry-run.
 - **git**, and the repository you are adopting.
 
-## 1. Copy the kit
+## 1. Copy the starter
 
-From a checkout of this repository:
+From a checkout of gentar **at its newest release tag** (`git checkout v…`),
+not at `main`: the starter names the release it was made for, and `main`
+between two releases can be ahead of it.
 
 ```bash
 cp -R subject-template/gentar /path/to/your-repo/gentar
@@ -26,12 +28,13 @@ mkdir -p /path/to/your-repo/.github/workflows              # fine if it exists
 cp subject-template/.github/workflows/gentar-arena.yml /path/to/your-repo/.github/workflows/
 ```
 
-You should see: `your-repo/gentar/` holding `run.sh`, `dryrun.py`,
-`plan.py`, `release-gate.sh`, `mirror.sh`, `policy.toml`, `hooks.py` and
+You should see: `your-repo/gentar/` holding `run.sh`, `engine.toml`,
+`release-gate.sh`, `mirror.sh`, `policy.toml`, `hooks.py` and
 `scenarios/first-suite.toml`, plus `.github/workflows/gentar-arena.yml`.
 
-`run.sh`, `dryrun.py`, `plan.py`, `release-gate.sh`, `mirror.sh` and the
-workflow are the kit's, and stay byte-identical to the pinned engine's
+gentar's own code stays outside: `run.sh` fetches the gentar that
+`engine.toml` names. `run.sh`, `release-gate.sh`, `mirror.sh` and the
+workflow are the kit's, and stay byte-identical to the pinned gentar's
 copies. What your repo adapts lives in files that are its own:
 `scenarios/`, `policy.toml`, `hooks.py`, and repository variables.
 
@@ -61,10 +64,19 @@ is a git operation: no Docker and no bench yet. The seeded `.env` holds
 placeholders, so edit it before the next step. On the bench host itself,
 `GENTAR_BENCH_HOST=local` replaces the host, the user and the key.
 
+Then run `gentar/run.sh --check`. It names the one line still missing from
+`gentar/engine.toml`, `commit = "..."`: write it, the full id. With it, a
+release tag that is ever moved is refused instead of followed.
+
+`--check` also holds your repository to a documentation standard: a README,
+`docs/tutorials/`, `docs/guides/`, `examples/` and an `AGENTS.md`. Each
+missing one is a `check: docs:` line. If your repository is not there yet,
+set `docs = false` under `[check]` in `gentar/policy.toml`.
+
 ## 4. Dry-run
 
 ```bash
-gentar/dryrun.py
+gentar/run.sh --dryrun
 ```
 
 It replays every suite's steps and assertions in a scratch HOME in about
@@ -88,7 +100,8 @@ suite's name is its file name), then replace two things:
 
 - `[oracle].steps`: what your repo does, as shell lines run in the bench.
   State decisions (which channel, which mode, which flags), not
-  keystrokes.
+  keystrokes. Your checkout is copied to `$WORKSPACE_DIR`, and the steps
+  start there.
 - `[[verify.files]]` / `[[verify.commands]]`: what must be true
   afterwards, read from reality.
 
@@ -97,7 +110,7 @@ See the [pilot simulator reference](../reference/pilot-simulator.md) and
 [examples](../../examples/README.md).
 
 ```bash
-gentar/dryrun.py gentar/scenarios/<your-suite>.toml
+gentar/run.sh --dryrun gentar/scenarios/<your-suite>.toml
 gentar/run.sh <your-suite>
 ```
 
@@ -140,14 +153,14 @@ git add gentar .github/workflows/gentar-arena.yml
 git commit -m "adopt gentar: <suite names>"
 ```
 
-`gentar/.arena/` and `gentar/reports/` are gitignored and must stay that
-way.
+`gentar/.arena/`, `gentar/.engine/` and `gentar/reports/` are ignored by git
+and must stay that way.
 
 ## When it fails
 
 - `subject is still the template placeholder (REPLACE-ME)`: step 2.
-- `--check` says a kit file differs from the pinned kit's copy: re-copy it
-  from the engine at your pin. Adapt through `hooks.py`, `policy.toml` and
+- `--check` says a kit file differs from the pinned kit's copy: put it back
+  as it was (`git log -- <file>`). Adapt through `hooks.py`, `policy.toml` and
   repository variables, never by editing kit files.
 - Anything at run time: [Debug a red run](../guides/debug-a-red-run.md).
 

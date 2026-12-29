@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PLAN = ROOT / "subject-template" / "gentar" / "plan.py"
+PLAN = ROOT / "kit" / "plan.py"
 
 
 def load_plan():

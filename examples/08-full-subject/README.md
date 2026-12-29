@@ -16,9 +16,9 @@ gentar/
 `release_gate`) and `hooks.py` (`HIDE_FROM_PATH`, `prepare()`).
 
 **What is NOT here, on purpose:** the kit's own files — `gentar/run.sh`,
-`gentar/dryrun.py`, `gentar/plan.py`, `gentar/release-gate.sh` and
-`.github/workflows/gentar-arena.yml`. They are copied **byte-identical**
-from [the adoption kit](../../subject-template/README.md), and
+`gentar/release-gate.sh`, `gentar/mirror.sh` and
+`.github/workflows/gentar-arena.yml` — and the pin, `gentar/engine.toml`.
+They come from [the adoption kit](../../subject-template/README.md), and
 `gentar/run.sh --check` fails when one differs from the pinned engine's
 copy. A repo adapts through `scenarios/`, `policy.toml` and `hooks.py`
 only.

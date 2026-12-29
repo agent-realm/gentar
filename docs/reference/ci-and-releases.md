@@ -73,8 +73,8 @@ what each one contains.
 
 Cutting a release:
 
-1. Bump `VERSION` and the kit's pin (`GENTAR_REF` default in
-   `subject-template/gentar/run.sh`, and the kit READMEs).
+1. Bump `VERSION` and `ref` in `subject-template/gentar/engine.toml`. Its
+   `commit` stays empty: a commit cannot name itself.
 2. Write the release document, `docs/releases/v$(cat VERSION).md`: what
    changed and why, the upgrade note for adopters, any lifted guard, any
    cleanup an adopter must do, and known limits. A change that refuses or
@@ -101,8 +101,8 @@ public workflow's `v*` job fails if the tag does not equal
 `v$(cat VERSION)`, so a release tag can never disagree with the file it
 claims to be.
 
-**What an adopter pins** is a git ref of this repo (`GENTAR_REF` in the
-adoption kit). Pin a release tag, not a branch: scenario TOML schema and
+**What an adopter pins** is a git ref of this repo and the commit it is
+(`gentar/engine.toml`). Pin a release tag, not a branch: scenario TOML schema and
 the exit-code contract are stable within a minor version, engine internals
 are not. Pre-1.0, a minor bump may change the schema — read the changelog
 before moving.

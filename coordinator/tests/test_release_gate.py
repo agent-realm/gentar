@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-KIT = Path(__file__).resolve().parents[2] / "subject-template" / "gentar"
+KIT = Path(__file__).resolve().parents[2] / "kit"
 GATE = KIT / "release-gate.sh"
 SHA = "a" * 40
 

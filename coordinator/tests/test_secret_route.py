@@ -17,8 +17,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.kit import copy_kit, TEMPLATE
+
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "subject-template" / "gentar"
+KIT = ROOT / "kit"
 PLAN = KIT / "plan.py"
 RUN = KIT / "run.sh"
 WORKFLOW = ROOT / "subject-template" / ".github" / "workflows" / "gentar-arena.yml"
@@ -37,7 +39,7 @@ def kit_repo(policy, scenarios):
     """A throwaway subject repo holding the kit, a policy and scenarios."""
     tmp = Path(tempfile.mkdtemp())
     repo = tmp / "repo"
-    shutil.copytree(KIT, repo / "gentar")
+    copy_kit(repo / "gentar")
     shutil.rmtree(repo / "gentar" / "scenarios")
     (repo / "gentar" / "scenarios").mkdir()
     (repo / "gentar" / "policy.toml").write_text(policy)
@@ -112,7 +114,7 @@ class RouteNamesTest(unittest.TestCase):
             self.plan.load_policy(typo)
 
     def test_the_template_policy_routes_nothing(self):
-        self.assertEqual(self.plan.load_policy(KIT / "policy.toml")["secrets"]["route"], [])
+        self.assertEqual(self.plan.load_policy(TEMPLATE / "policy.toml")["secrets"]["route"], [])
 
 
 @unittest.skipUnless(PLAN.exists(), "the kit is not in the image build context")
@@ -158,7 +160,9 @@ class RouteLintTest(unittest.TestCase):
     def lint(self, policy, scenarios):
         tmp, repo = kit_repo(policy, scenarios)
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-        r = subprocess.run(["python3", "gentar/plan.py", "lint", str(tmp / "no-engine")],
+        engine = tmp / "engine"               # only its format, no kit to compare with
+        shutil.copytree(ROOT / "migrations", engine / "migrations")
+        r = subprocess.run(["python3", "gentar/plan.py", "lint", str(engine)],
                            cwd=repo, capture_output=True, text=True)
         return r.returncode, r.stderr
 
@@ -339,6 +343,7 @@ class RunPathRouteTest(unittest.TestCase):
         eng = self.tmp / "engine"
         (eng / "bin").mkdir(parents=True)
         (eng / ".env.example").write_text("")
+        shutil.copytree(ROOT / "migrations", eng / "migrations")
         (eng / "bin" / "redact").write_text(FAKE_REDACT)
         (eng / "bin" / "redact").chmod(0o755)
         g = lambda *a: subprocess.run(["git", "-C", str(eng), *a], check=True, capture_output=True,

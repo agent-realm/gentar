@@ -280,7 +280,7 @@ class OsbGuardTest(unittest.TestCase):
         self.assertIn("osb guard", "\n".join(map(str, printed)))
 
 
-RUN_SH = Path(__file__).resolve().parents[2] / "subject-template" / "gentar" / "run.sh"
+RUN_SH = Path(__file__).resolve().parents[2] / "kit" / "run.sh"
 
 
 @unittest.skipUnless(RUN_SH.exists(), "the kit is not in the image build context")

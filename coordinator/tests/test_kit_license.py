@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PLAN = ROOT / "subject-template" / "gentar" / "plan.py"
+PLAN = ROOT / "kit" / "plan.py"
 HEADER = ["# SPDX-License-Identifier: Apache-2.0", "# Copyright 2026 Ramazan Polat"]
 
 
@@ -19,7 +19,8 @@ def kit_files():
     spec = importlib.util.spec_from_file_location("gentar_plan_license", PLAN)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    files = set(mod.KIT_FILES.values())
+    files = set(mod.KIT_FILES.values()) | {f"kit/{p.name}" for p in PLAN.parent.iterdir()}
+    files.discard("kit/__pycache__")
     files |= {str(p.relative_to(ROOT)) for p in (ROOT / "subject-template" / "mirror").rglob("*")
               if p.is_file() and p.suffix in (".sh", ".py", ".yml", ".yaml")}
     return sorted(files)

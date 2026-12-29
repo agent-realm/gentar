@@ -22,8 +22,10 @@ import time
 import unittest
 from pathlib import Path
 
+from tests.kit import copy_kit
+
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "subject-template" / "gentar"
+KIT = ROOT / "kit"
 ARENA = ROOT / "bin" / "arena"
 
 
@@ -92,7 +94,7 @@ class KitTakesTheLockBeforeStagingTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.repo = self.tmp / "repo"
-        shutil.copytree(KIT, self.repo / "gentar")
+        copy_kit(self.repo / "gentar")
         sc = self.repo / "gentar" / "scenarios"
         shutil.rmtree(sc)
         sc.mkdir()
@@ -151,7 +153,7 @@ class KitTakesTheLockBeforeStagingTest(unittest.TestCase):
         lock = block.index("arena_lock wait || exit 2")
         self.assertLess(lock, block.index("export GENTAR_LOCK_HOLDER_PID=$$"))
         self.assertLess(block.index("export GENTAR_LOCK_HOLDER_PID=$$"),
-                        block.index('"$HERE/$(basename "$0")" --stage-engine'))
+                        block.index('"$KIT/run.sh" --stage-engine'))
 
     def test_check_holds_the_lock_and_its_own_child_does_not_wait_on_it(self):
         # agy on #97: --check now holds the lock through lint and the

@@ -22,7 +22,7 @@ from gentar import coordinator
 from gentar.config import Config
 from gentar.report import RunReport
 
-KIT_RUN = Path(__file__).resolve().parents[2] / "subject-template" / "gentar" / "run.sh"
+KIT_RUN = Path(__file__).resolve().parents[2] / "kit" / "run.sh"
 
 
 def cfg_with(**env):

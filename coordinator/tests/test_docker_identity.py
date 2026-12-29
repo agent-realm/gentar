@@ -24,11 +24,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.kit import copy_kit
+
 ROOT = Path(__file__).resolve().parents[2]
 IDENT = ROOT / "bin" / "docker-identity"
 FILE_LOGIN = ROOT / "bin" / "sbx-file-login"
 ARENA = ROOT / "bin" / "arena"
-KIT_RUN = ROOT / "subject-template" / "gentar" / "run.sh"
+KIT_RUN = ROOT / "kit" / "run.sh"
 
 ROOTLESS = '["name=seccomp,profile=builtin","name=rootless","name=cgroupns"]'
 ROOTFUL = '["name=apparmor","name=seccomp,profile=builtin","name=cgroupns"]'
@@ -389,6 +391,7 @@ class KitRunPathTest(unittest.TestCase):
         shutil.copy(IDENT, eng / "bin" / "docker-identity")
         shutil.copy(ROOT / "compose.local-bench.yml", eng / "compose.local-bench.yml")
         (eng / ".env.example").write_text("")
+        shutil.copytree(ROOT / "migrations", eng / "migrations")
         (eng / "bin" / "redact").write_text("#!/bin/sh\nexit 0\n")
         for x in ("docker-identity", "redact"):
             (eng / "bin" / x).chmod(0o755)
@@ -401,7 +404,7 @@ class KitRunPathTest(unittest.TestCase):
         for d in (".local/state/sandboxes", ".config/sandboxes", ".config/com.docker.sandboxes"):
             (self.home / d).mkdir(parents=True)
         self.repo = self.tmp / "repo"
-        shutil.copytree(KIT_RUN.parent, self.repo / "gentar")
+        copy_kit(self.repo / "gentar")
         shutil.rmtree(self.repo / "gentar" / "scenarios")
         (self.repo / "gentar" / "scenarios").mkdir()
         (self.repo / "gentar" / "scenarios" / "s.toml").write_text(

@@ -27,8 +27,10 @@ from pathlib import Path
 from gentar.gates import APPROVAL_RE, DANGER_RE
 from gentar.toml_scenario import TomlScenario
 
+from tests.kit import copy_kit, TEMPLATE
+
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "subject-template" / "gentar"
+KIT = ROOT / "kit"
 EXAMPLES = ROOT / "examples"
 DOCS = ROOT / "docs"
 SCENARIOS = ROOT / "coordinator" / "scenarios"
@@ -44,7 +46,7 @@ class ExamplesWorkWhenFollowedTest(unittest.TestCase):
 
     def adopt(self, example):
         repo = self.tmp / example.name
-        shutil.copytree(KIT, repo / "gentar")
+        copy_kit(repo / "gentar")
         shutil.copytree(example / "gentar", repo / "gentar", dirs_exist_ok=True)
         return repo
 
@@ -101,7 +103,7 @@ class TemplateSuiteCopyTest(unittest.TestCase):
     def test_a_copy_under_a_new_file_name_is_a_new_suite(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
-        template = KIT / "scenarios" / "first-suite.toml"
+        template = TEMPLATE / "scenarios" / "first-suite.toml"
         copy = tmp / "install-path.toml"
         shutil.copy(template, copy)
         self.assertEqual(TomlScenario(template).name, "first-suite")

@@ -29,7 +29,7 @@ If you find yourself copying `coordinator/`, `docker-compose.yml` or
 `bin/arena` into the target, stop — that is the retired per-repo-sandbox
 pattern, and it is wrong here.
 
-What you actually copy is one directory: `subject-template/gentar/` (plus
+What you copy is a starter, one directory of it: `subject-template/gentar/` (plus
 optionally `subject-template/.github/workflows/gentar-arena.yml`, or for a
 PUBLIC repo its variant in `subject-template/mirror/public/`, with
 `subject-template/mirror/arena/` going into the private mirror).
@@ -38,8 +38,9 @@ PUBLIC repo its variant in `subject-template/mirror/public/`, with
 target-repo/
   gentar/
     scenarios/*.toml   ← the repo's own suites; you write these
-    run.sh             ← clones + pins the engine, stages the checkout
-    dryrun.py          ← replays steps locally, no bench
+    engine.toml        ← which gentar: release tag, commit, scenario format
+    run.sh             ← the starter: fetches that gentar and runs it
+    policy.toml, hooks.py   ← which suites run when; local dry-run hooks
     README.md
   .github/workflows/gentar-arena.yml   ← optional, own-arena mode
 ```
@@ -97,13 +98,14 @@ does on a fresh machine is the entire point.
    arena, and a bench-host: any Linux box with `sbx` installed and logged in
    once. No bench-host means no runs — say so rather than writing files that
    cannot work.
-2. **Copy the kit.** `subject-template/gentar/` → `<target>/gentar/`, and
+2. **Copy the starter.** `subject-template/gentar/` → `<target>/gentar/`, and
    the workflow (for a PUBLIC repo with the arena mirror, its public
    variant). The scripts must stay executable (mode 755).
 3. **Name the subject** (decision 1) in `gentar/scenarios/*.toml`.
 4. **Stage the engine**: `gentar/run.sh --stage-engine`. Git only, no Docker.
    It clones this repo to `gentar/.arena` at the pinned tag and seeds
-   `gentar/.arena/.env` from `.env.example`.
+   `gentar/.arena/.env` from `.env.example`. Then fill in the pin's commit:
+   `gentar/run.sh --check` prints the line for `gentar/engine.toml`.
 5. **Point `.env` at a real bench-host.** The seeded values are
    placeholders (`bench.example.internal`). Two failure modes worth knowing
    apart: *unset* is refused with exit 2 before any bench exists; the
@@ -111,7 +113,7 @@ does on a fresh machine is the entire point.
    fails at ssh instead.
 6. **Write the real suite** (decision 4), replacing `[oracle].steps` and the
    `[[verify.*]]` assertions.
-7. **Dry-run**: `gentar/dryrun.py` — replays steps and assertions locally in
+7. **Dry-run**: `gentar/run.sh --dryrun` — replays steps and assertions locally in
    about a second, no bench. Expect `ALL PASS`, except for a suite with a
    `pick`, `key` or `abort` turn, a judged turn or a goal pilot: that one is
    `UNVERIFIED` (a nonzero exit, which `--check` accepts), because only the
@@ -122,8 +124,7 @@ does on a fresh machine is the entire point.
    binaries in that home's `~/.local/bin`, and dryrun hides those names on
    the real `PATH` so a suite can never fall through to the pilot's own
    installed copy. Names a suite creates itself go in `HIDE_FROM_PATH`. Both
-   hooks live in `gentar/hooks.py`, the subject's own file; `dryrun.py` is
-   the kit's and must stay byte-identical to it. It needs python 3.11+, or
+   hooks live in `gentar/hooks.py`, the subject's own file. It needs python 3.11+, or
    3.9/3.10 with `tomli`; if it says so, that is a missing parser on the
    host and not a problem with the suite — the arena runs 3.12 in a
    container regardless.

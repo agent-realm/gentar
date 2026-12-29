@@ -114,7 +114,7 @@ class ReviewFixesTest(unittest.TestCase):
 
     @unittest.skipUnless(HAVE_CHECKOUT, "bin/ and the kit are not in the image build context")
     def test_the_kit_reads_the_arena_env_and_refuses_missing_sbx_state(self):
-        r = (ROOT / "subject-template" / "gentar" / "run.sh").read_text()
+        r = (ROOT / "kit" / "run.sh").read_text()
         self.assertIn('elif [ -f "$ARENA/.env" ]; then sed -n \'s/^GENTAR_BENCH_HOST=//p\' "$ARENA/.env"', r)
         self.assertIn("run sbx login as this user first", r)
         self.assertIn('GENTAR_LOCAL_SBX_BIN=$(readlink -f "$SBX_PATH"', r)
@@ -163,7 +163,7 @@ class KeyringLoginTest(unittest.TestCase):
     @unittest.skipUnless(HAVE_CHECKOUT, "bin/ and the kit are not in the image build context")
     def test_the_kit_and_bin_arena_refuse_a_keyring_only_login(self):
         auth = ".config/com.docker.sandboxes/com.docker.sandboxes-auth/sandboxes-auth"
-        for script in (ROOT / "subject-template" / "gentar" / "run.sh", ROOT / "bin" / "arena"):
+        for script in (ROOT / "kit" / "run.sh", ROOT / "bin" / "arena"):
             with self.subTest(script=script.name):
                 home = Path(tempfile.mkdtemp())
                 # no store at all
@@ -391,7 +391,7 @@ class WiringTest(unittest.TestCase):
             self.assertIn(part, t)
 
     def test_the_kit_layers_it_and_needs_no_key(self):
-        run = ROOT / "subject-template" / "gentar" / "run.sh"
+        run = ROOT / "kit" / "run.sh"
         wf = ROOT / "subject-template" / ".github" / "workflows" / "gentar-arena.yml"
         if not run.exists():
             self.skipTest("the kit is not in this build context")

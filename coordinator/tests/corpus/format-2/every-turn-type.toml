@@ -1,0 +1,51 @@
+# Every turn type and the rarer tables, so a format change to any of them shows.
+[scenario]
+name = "every-turn-type"
+subject = "example"
+agent = "shell"
+template = "example-bench-v1"
+bench_only = "drives a picker"
+pass_env = ["EXAMPLE_KNOB"]
+
+[oracle]
+steps = ["true"]
+
+[driver]
+command = "bash menu.sh"   # a trailing comment
+
+[[driver.turns]]
+type = "answer"
+prompt = "name"
+send = "example"
+
+[[driver.turns]]
+type = "expect"
+pattern = "ready"
+timeout = 5
+
+[[driver.turns]]
+type = "pick"
+label = "Second"
+tries = 3
+
+[[driver.turns]]
+type = "key"
+key = "enter"
+after = "Second"
+
+[[driver.turns]]
+type = "abort"
+
+[budget]
+tokens = 1000
+
+[on_failure]
+commands = ["ls"]
+
+[[verify.files]]
+path = "~/out.txt"
+contains = "example"
+
+[[verify.commands]]
+command = "cat ~/out.txt"
+contains = "example"

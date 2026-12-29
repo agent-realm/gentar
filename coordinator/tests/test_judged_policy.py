@@ -12,8 +12,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.kit import copy_kit
+
 ROOT = Path(__file__).resolve().parents[2]
-PLAN = ROOT / "subject-template" / "gentar" / "plan.py"
+PLAN = ROOT / "kit" / "plan.py"
 
 JUDGED = """
 [scenario]
@@ -80,7 +82,7 @@ class JudgedPolicyTest(unittest.TestCase):
         # the invariant is enforced where suites run, whatever picked them
         import os, shutil, subprocess
         repo = self.tmp / "repo"
-        shutil.copytree(ROOT / "subject-template" / "gentar", repo / "gentar")
+        copy_kit(repo / "gentar")
         first = repo / "gentar" / "scenarios" / "first-suite.toml"
         first.write_text(first.read_text().replace('"REPLACE-ME"', '"judgedpr"'))
         (repo / "gentar" / "scenarios" / "semantic.toml").write_text(

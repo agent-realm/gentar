@@ -17,8 +17,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.kit import copy_kit
+
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "subject-template" / "gentar"
+KIT = ROOT / "kit"
 PLAN = KIT / "plan.py"
 
 POLICY = """
@@ -84,7 +86,7 @@ class SweepSummaryTest(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         repo = tmp / "repo"
-        shutil.copytree(KIT, repo / "gentar")
+        copy_kit(repo / "gentar")
         shutil.rmtree(repo / "gentar" / "scenarios")
         (repo / "gentar" / "scenarios").mkdir()
         (repo / "gentar" / "policy.toml").unlink(missing_ok=True)

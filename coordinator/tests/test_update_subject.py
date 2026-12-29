@@ -21,8 +21,7 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-KIT = ROOT / "subject-template" / "gentar"
-HAVE = (KIT / "run.sh").exists() and (ROOT / "bin" / "update-subject").exists()
+HAVE = (ROOT / "kit" / "run.sh").exists() and (ROOT / "bin" / "update-subject").exists()
 
 SUITE = r"""# why this suite exists
 [scenario]
@@ -37,7 +36,7 @@ command = "cat \"$WORKSPACE_DIR/probe.txt\""
 contains = "hello"
 """
 
-TO_2 = """
+TO_3 = """
 def migrate(root):
     for p in (root / "gentar/scenarios").glob("*.toml"):
         t = p.read_text()
@@ -62,7 +61,7 @@ class UpdateTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.engine = self.tmp / "engine"
         junk = shutil.ignore_patterns("__pycache__", ".arena", "reports", "tests")
-        for d in ("subject-template", "coordinator", "bin", "migrations"):
+        for d in ("kit", "subject-template", "coordinator", "bin", "migrations"):
             shutil.copytree(ROOT / d, self.engine / d, ignore=junk)
         shutil.copy(ROOT / ".env.example", self.engine)
         git(self.engine, "init", "-q", "-b", "main")
@@ -79,19 +78,23 @@ class UpdateTest(unittest.TestCase):
         (self.repo / "gentar/scenarios/first.toml").write_text(SUITE)
         (self.repo / "gentar/policy.toml").write_text("[phase1]\nfloor = []\n")
         (self.repo / "gentar/README.md").write_text("ours; pinned at v0.90.0\n")
+        self.pin("v0.90.0")
         self.save("adopt")
-        plan = self.kit("plan.py")
-        plan.write_text(plan.read_text() + "\n# a newer kit\n")
+        run = self.kit("run.sh")
+        run.write_text(run.read_text() + "\n# a newer kit\n")
         self.publish("v0.91.0")
         self.publish("v0.92.0-rc1")
 
     def kit(self, name):
         return self.engine / "subject-template/gentar" / name
 
+    def pin(self, tag, fmt=2):
+        (self.repo / "gentar/engine.toml").write_text(
+            f'# ours\nref = "{tag}"\ncommit = "{git(self.engine, "rev-parse", tag)}"\nformat = {fmt}\n')
+
     def publish(self, tag):
-        run = self.kit("run.sh")
-        run.write_text(re.sub(r"(?m)^REF=\$\{GENTAR_REF:-[^}]+\}",
-                              "REF=${GENTAR_REF:-%s}" % tag.split("-")[0], run.read_text()))
+        own = self.kit("engine.toml")
+        own.write_text(re.sub(r'(?m)^ref = .*', f'ref = "{tag.split("-")[0]}"', own.read_text()))
         git(self.engine, "add", "-A")
         git(self.engine, "commit", "-q", "--allow-empty", "-m", tag)
         git(self.engine, "tag", tag)
@@ -118,7 +121,8 @@ class UpdateTest(unittest.TestCase):
 
     def state(self):
         return (git(self.repo, "for-each-ref"), git(self.repo, "status", "--porcelain"),
-                {str(p): p.read_bytes() for p in (self.repo / "gentar").rglob("*") if p.is_file()})
+                {str(p): p.read_bytes() for p in (self.repo / "gentar").rglob("*")
+                 if p.is_file() and ".engine" not in p.parts})
 
     def assertUntouched(self, before):
         self.assertEqual(self.state(), before)
@@ -154,19 +158,42 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         new = "gentar/update-v0.91.0"
         self.assertEqual(git(self.repo, "rev-parse", new + "~1"), head)
-        for f in ("run.sh", "plan.py", "dryrun.py", "release-gate.sh", "mirror.sh"):
-            self.assertEqual(self.on(new, "gentar/" + f), self.kit(f).read_bytes()
-                             if f != "run.sh" else subprocess.run(
-                                 ["git", "-C", str(self.engine), "show",
-                                  "v0.91.0:subject-template/gentar/run.sh"],
-                                 capture_output=True, check=True).stdout, f)
+        for f in ("run.sh", "release-gate.sh", "mirror.sh"):
+            self.assertEqual(self.on(new, "gentar/" + f), self.kit(f).read_bytes(), f)
+        self.assertEqual(self.on(new, "gentar/engine.toml").decode(),
+                         f'# ours\nref = "v0.91.0"\ncommit = "{git(self.engine, "rev-parse", "v0.91.0")}"\n'
+                         "format = 2\n")
         changed = git(self.repo, "diff", "--name-only", head, new).split()
-        self.assertEqual(changed, ["gentar/plan.py", "gentar/run.sh"])
+        self.assertEqual(changed, ["gentar/engine.toml", "gentar/run.sh"])
         self.assertIn("100755", git(self.repo, "ls-tree", new, "gentar/run.sh"))
         self.assertEqual(self.state()[1:], before[1:])
         git(self.repo, "checkout", "-q", new)
         r = self.update()
         self.assertEqual((r.returncode, "nothing to change" in r.stdout), (0, True), r.stderr)
+
+    def test_an_update_to_a_branch_pins_its_commit_not_its_name(self):
+        # A branch moves: pinned by name, every later run would stop at "is now commit".
+        r = self.update("main", "--write", "--no-check")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        tip = git(self.engine, "rev-parse", "main")
+        self.assertIn(f'\nref = "{tip}"\ncommit = "{tip}"\n',
+                      self.on("gentar/update-main", "gentar/engine.toml").decode())
+
+    def test_a_pin_in_single_quotes_is_moved_too(self):
+        pin = self.repo / "gentar/engine.toml"
+        pin.write_text(pin.read_text().replace('"', "'"))
+        self.save("single quotes")
+        r = self.update("--write", "--no-check")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('# ours\nref = "v0.91.0"\ncommit = "', self.on("gentar/update-v0.91.0", "gentar/engine.toml").decode())
+
+    def test_an_uncommitted_pin_is_refused(self):
+        pin = self.repo / "gentar/engine.toml"
+        pin.write_text(pin.read_text().replace("# ours", "# ours, edited"))
+        self.refused("gentar/engine.toml: has uncommitted changes", "--write")
+        said = self.update("--write").stderr           # the pin is the repository's own:
+        self.assertIn("Commit or undo the uncommitted changes", said)
+        self.assertNotIn("copy back", said)            # there is no gentar copy to put back
 
     def test_an_adopter_without_the_command_is_updated_from_a_checkout(self):
         r = self.update("--to", "v0.91.0", "--write", script=self.engine / "bin/update-subject")
@@ -176,7 +203,7 @@ class UpdateTest(unittest.TestCase):
     def test_an_optional_file_left_out_stays_out_and_a_new_one_is_added(self):
         (self.repo / "gentar/mirror.sh").unlink()
         self.save("no mirror")
-        plan = self.kit("plan.py")
+        plan = self.engine / "kit/plan.py"
         plan.write_text(plan.read_text().replace(
             "KIT_FILES = {", 'KIT_FILES = {\n    "gentar/extra.sh": "subject-template/gentar/extra.sh",', 1))
         self.kit("extra.sh").write_text("#!/bin/sh\n")
@@ -198,14 +225,14 @@ class UpdateTest(unittest.TestCase):
         self.assertUntouched(before)
 
     def test_an_edited_kit_file_is_refused_by_name(self):
-        plan = self.repo / "gentar/plan.py"
-        plan.write_text(plan.read_text() + "# mine\n")
-        self.refused("gentar/plan.py: has uncommitted changes", "--write")
+        gate = self.repo / "gentar/release-gate.sh"
+        gate.write_text(gate.read_text() + "# mine\n")
+        self.refused("gentar/release-gate.sh: has uncommitted changes", "--write")
         said = self.update("--write").stderr          # each kind with the advice that fits it
         self.assertIn("Commit or undo the uncommitted changes", said)
         self.assertNotIn("copy back", said)
         self.save("edit")
-        self.refused("gentar/plan.py: edited here", "--write")
+        self.refused("gentar/release-gate.sh: edited here", "--write")
         said = self.update("--write").stderr
         self.assertIn("copy back", said)
         self.assertNotIn("Commit or undo", said)
@@ -235,7 +262,7 @@ class UpdateTest(unittest.TestCase):
     def test_a_file_the_kit_gains_does_not_replace_one_of_yours(self):
         (self.repo / "gentar/extra.sh").write_text("#!/bin/sh\n# ours\n")
         self.save("our own extra.sh")
-        plan = self.kit("plan.py")
+        plan = self.engine / "kit/plan.py"
         plan.write_text(plan.read_text().replace(
             "KIT_FILES = {", 'KIT_FILES = {\n    "gentar/extra.sh": "subject-template/gentar/extra.sh",', 1))
         self.kit("extra.sh").write_text("#!/bin/sh\n")
@@ -245,10 +272,10 @@ class UpdateTest(unittest.TestCase):
         self.save("the kit's, by chance")
         self.assertEqual(self.update("--write", "--no-check").returncode, 0)
 
-    def test_a_ref_with_no_updater_says_what_to_run(self):
+    def test_a_ref_with_no_updater_says_how_to_go_back(self):
         (self.engine / "bin/update-subject").unlink()
         self.publish("v0.89.0")
-        self.refused("bin/update-subject --repo", "v0.89.0")
+        self.refused("revert the commit that moved this repository", "v0.89.0")
 
     # -- a target that does not pass
 
@@ -300,24 +327,89 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(list((self.tmp / "t").iterdir()), [])
 
+    # -- out of the repository: format 1 to 2
+
+    def copied_layout(self):
+        """A release of the layout before format 2, and an adopter of it."""
+        at = self.engine / "subject-template/gentar"
+        for p in (self.engine / "kit").iterdir():
+            if p.is_file():
+                shutil.copy(p, at / p.name)
+        shutil.move(self.engine / "kit", self.tmp / "kit")
+        (at / "engine.toml").rename(self.tmp / "engine.toml")
+        run, plan = at / "run.sh", at / "plan.py"
+        run.write_text(run.read_text().replace(
+            "REF=${GENTAR_KIT_REF:-${GENTAR_REF:-}}\n", "REF=${GENTAR_REF:-v0.80.0}\n"))
+        plan.write_text(plan.read_text().replace(
+            "KIT_FILES = {", 'KIT_FILES = {\n    "gentar/plan.py": "subject-template/gentar/plan.py",\n'
+            '    "gentar/dryrun.py": "subject-template/gentar/dryrun.py",', 1))
+        (self.engine / "migrations/FORMAT").write_text("1\n")
+        git(self.engine, "add", "-A")
+        git(self.engine, "commit", "-q", "-m", "v0.80.0")
+        git(self.engine, "tag", "v0.80.0")
+        for f in ("run.sh", "plan.py", "dryrun.py", "release-gate.sh", "mirror.sh"):
+            shutil.copy(at / f, self.repo / "gentar" / f)
+        (self.repo / "gentar/engine.toml").unlink()
+        (self.repo / "ci.yml").write_text("run: python3 gentar/plan.py plan\n")
+        self.save("the copied layout")
+        git(self.engine, "checkout", "-q", "main~1")
+
+    def test_the_copies_leave_the_repository(self):
+        self.copied_layout()
+        r = self.update("v0.91.0", "--write")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("gentar v0.80.0 -> v0.91.0", r.stdout)
+        self.assertIn("scenario format 1 -> 2", r.stdout)
+        self.assertIn("ci.yml:1 names gentar/plan.py, which is not here any more: "
+                      "use gentar/run.sh --plan", r.stdout)
+        self.assertIn("first: assertions 1 -> 1, ALL PASS", r.stdout)
+        self.assertIn("your own files: not touched", r.stdout)
+        new = "gentar/update-v0.91.0"
+        self.assertEqual(git(self.repo, "ls-tree", "-r", "--name-only", new, "gentar/").split(),
+                         ["gentar/" + f for f in (
+                             ".gitignore", "README.md", "engine.toml", "hooks.py", "mirror.sh",
+                             "policy.toml", "release-gate.sh", "run.sh", "scenarios/first.toml")])
+        self.assertEqual(self.on(new, "gentar/scenarios/first.toml").decode(), SUITE)
+        git(self.repo, "checkout", "-q", new)
+        r = self.check("v0.91.0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_an_edited_run_sh_cannot_become_the_starter(self):
+        self.copied_layout()
+        run = self.repo / "gentar/run.sh"
+        run.write_text(run.read_text() + "# mine\n")
+        (self.repo / "gentar/policy.toml").write_text('[check]\nallow_drift = ["gentar/run.sh"]\n')
+        self.save("own it")
+        self.refused("it has to become gentar's starter", "v0.91.0", "--write", "--no-check")
+
+    def test_an_edited_copy_that_is_not_run_any_more_is_said(self):
+        self.copied_layout()
+        dry = self.repo / "gentar/dryrun.py"
+        dry.write_text(dry.read_text() + "# mine\n")
+        (self.repo / "gentar/policy.toml").write_text('[check]\nallow_drift = ["gentar/dryrun.py"]\n')
+        self.save("own it")
+        r = self.update("v0.91.0", "--write")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("kept gentar/dryrun.py: your edited copy, but gentar does not run it", r.stdout)
+
     # -- the format number and its migrations
 
-    def format_two(self, body=TO_2):
-        (self.engine / "migrations/FORMAT").write_text("2\n")
-        (self.engine / "migrations/to_2.py").write_text(body)
+    def format_two(self, body=TO_3):
+        (self.engine / "migrations/FORMAT").write_text("3\n")
+        (self.engine / "migrations/to_3.py").write_text(body)
         self.publish("v0.93.0")
 
     def test_a_new_format_migrates_the_suites_and_keeps_comments(self):
         self.format_two()
         r = self.update("--write")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("scenario format 1 -> 2", r.stdout)
-        self.assertIn("format 2, for a person: first.toml: decide something", r.stdout)
+        self.assertIn("scenario format 2 -> 3", r.stdout)
+        self.assertIn("format 3, for a person: first.toml: decide something", r.stdout)
         self.assertIn("first: assertions 1 -> 1, ALL PASS", r.stdout)
         new = "gentar/update-v0.93.0"
         self.assertEqual(self.on(new, "gentar/scenarios/first.toml").decode(),
                          SUITE.replace("[oracle]", "[oracle]   # format two"))
-        self.assertIn(b"\nformat = 2\n", self.on(new, "gentar/engine.toml"))
+        self.assertIn(b"\nformat = 3\n", self.on(new, "gentar/engine.toml"))
         git(self.repo, "checkout", "-q", new)
         self.refused("There is no way back", "v0.91.0")
 
@@ -325,14 +417,14 @@ class UpdateTest(unittest.TestCase):
         self.format_two("def migrate(root):\n    p = root / 'gentar/policy.toml'\n"
                         "    p.write_text(p.read_text() + '# again\\n')\n")
         self.refused("changes files again when run twice", "--write")
-        (self.engine / "migrations/to_2.py").write_text(
+        (self.engine / "migrations/to_3.py").write_text(
             "def migrate(root):\n    p = root / 'gentar/scenarios/first.toml'\n"
             "    p.write_text(p.read_text().replace('# why this suite exists\\n', ''))\n")
         self.publish("v0.94.0")
         self.refused("loses a comment of gentar/scenarios/first.toml", "--write")
-        (self.engine / "migrations/to_2.py").unlink()
+        (self.engine / "migrations/to_3.py").unlink()
         self.publish("v0.95.0")
-        self.refused("no migration to format 2", "--write")
+        self.refused("no migration to format 3", "--write")
 
     def migration_refused(self, needle, body):
         self.format_two("import re\ndef migrate(root):\n    s = root / 'gentar/scenarios/first.toml'\n"
@@ -354,8 +446,8 @@ class UpdateTest(unittest.TestCase):
         self.migration_refused("touches main.go", "    (root / 'main.go').write_text('x')\n")
 
     def test_a_migration_may_not_rewrite_a_kit_file(self):
-        self.migration_refused("touches gentar/plan.py, which is not its to change",
-                               "    (root / 'gentar/plan.py').write_text('x')\n")
+        self.migration_refused("touches gentar/release-gate.sh, which is not its to change",
+                               "    (root / 'gentar/release-gate.sh').write_text('x')\n")
 
     def test_a_migration_may_not_change_a_values_type_unsaid(self):
         suite = self.repo / "gentar/scenarios/first.toml"
@@ -443,7 +535,7 @@ class UpdateTest(unittest.TestCase):
 
     def test_the_migration_is_the_target_refs_own(self):
         self.format_two()
-        (self.engine / "migrations/to_2.py").write_text("raise SystemError('the wrong one')\n")
+        (self.engine / "migrations/to_3.py").write_text("raise SystemError('the wrong one')\n")
         self.publish("v0.94.0")                 # what is checked out now
         r = self.update("--to", "v0.93.0", "--write", script=self.engine / "bin/update-subject")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -466,16 +558,9 @@ class UpdateTest(unittest.TestCase):
         git(self.repo, "config", "core.autocrlf", "true")
         shutil.rmtree(self.repo / "gentar")
         git(self.repo, "checkout", "-q", "--", "gentar")
-        self.assertIn(b"\r\n", (self.repo / "gentar/plan.py").read_bytes())
+        self.assertIn(b"\r\n", (self.repo / "gentar/run.sh").read_bytes())
         r = self.update("--to", "v0.91.0", "--no-check", script=self.engine / "bin/update-subject")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-
-    def test_a_kit_file_deleted_here_is_restored_not_new(self):
-        (self.repo / "gentar/dryrun.py").unlink()
-        self.save("lost it")
-        r = self.update("--no-check")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("restored gentar/dryrun.py: it was missing here", r.stdout)
 
     def test_a_red_suite_does_not_hide_a_new_failure(self):
         worse = self.module().got_worse
@@ -503,11 +588,12 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(ran["verdicts"], {})           # what a command printed after a \r is none
 
     def test_a_suite_that_ran_on_neither_side_is_not_called_no_worse(self):
-        run = self.engine / "subject-template/gentar/dryrun.py"
+        run = self.engine / "kit/dryrun.py"
         run.write_text("import sys\nsys.exit(2)\n")
         self.publish("v0.95.0")
-        for f in ("run.sh", "dryrun.py", "plan.py", "release-gate.sh", "mirror.sh"):
+        for f in ("run.sh", "release-gate.sh", "mirror.sh"):
             shutil.copy(self.kit(f), self.repo / "gentar" / f)
+        self.pin("v0.95.0")
         self.save("already there")
         run.write_text("import sys\nsys.exit(2)   # still\n")
         self.publish("v0.96.0")
@@ -544,7 +630,7 @@ class UpdateTest(unittest.TestCase):
         r = self.check("v0.93.0")
         self.assertEqual(r.returncode, 1)
         self.assertIn("migrate them with gentar/run.sh --update", r.stderr)
-        (self.repo / "gentar/engine.toml").write_text("format = 2\n")
+        self.pin("v0.90.0", 3)
         r = self.check("v0.90.0")
         self.assertEqual(r.returncode, 1)
         self.assertIn("they need a newer gentar", r.stderr)
