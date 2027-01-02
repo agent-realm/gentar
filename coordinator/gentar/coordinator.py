@@ -4,8 +4,9 @@ The run itself is a TWO-ROW scenario span (gauntlet policy, ported):
 a `running` row opens it, the terminal row carries status/duration and
 the full provenance attrs — stamped on BOTH rows, because the terminal
 row is the one a duration-comparison query selects. Exit code is the
-verdict: 0 pass · 1 fail · 2 usage/config refusal; a quarantined suite
-exits 0 and its report and span say skip. Dispatches Python
+verdict: 0 pass · 1 fail · 2 usage/config refusal · 3 the arena itself
+failed on every attempt (gentar.faults); a quarantined suite exits 0 and
+its report and span say skip. Dispatches Python
 builtins (smoke) and TOML scenarios (oracle runner)."""
 
 import os
@@ -14,8 +15,9 @@ import shlex
 import time
 from pathlib import Path
 
-from gentar.benchhost import BenchHost, make_bench
+from gentar.benchhost import BenchHost, BenchHostError, make_bench
 from gentar.config import Config
+from gentar.faults import ATTEMPTS, EXIT_FAULT, PAUSE, ArenaFault
 from gentar.oracle import run_oracle, subject_dir
 from gentar.provenance import run_attrs
 from gentar.report import RunReport
@@ -258,9 +260,45 @@ def run(name: str, cfg: Config | None = None) -> int:
     cfg = cfg or Config()
     runs, rate_min = _rate_plan(name, cfg)
     if runs <= 1:
-        with exporting():
-            return _run(name, cfg)
+        return _run_past_faults(name, cfg)
     return _run_rate(name, cfg, runs, rate_min)
+
+
+def _run_past_faults(name: str, cfg: Config) -> int:
+    """One run, tried again on a fresh bench while the ARENA is what fails
+    (gentar.faults). A pass or a fail is final at once: only a fault is
+    repeated, so a flaky subject is never retried into a pass. Every attempt
+    writes its own report."""
+    for attempt in range(1, ATTEMPTS + 1):
+        with exporting():
+            try:
+                rc = _run(name, cfg)
+            except BenchHostError as exc:      # the host went away before the run began
+                rc = _fault_before_the_run(name, cfg, exc)
+        if rc != EXIT_FAULT:
+            return rc
+        if attempt < ATTEMPTS:
+            wait = PAUSE * attempt
+            print(f"arena fault [{name}]: attempt {attempt} of {ATTEMPTS}; "
+                  f"trying again on a fresh bench in {wait}s")
+            time.sleep(wait)
+    print(f"ARENA FAULT [{name}]: {ATTEMPTS} attempts, none reached a verdict. "
+          f"This says nothing about the subject (exit {EXIT_FAULT})")
+    return EXIT_FAULT
+
+
+def _fault_before_the_run(name: str, cfg: Config, exc: Exception) -> int:
+    spans = Spans(cfg)
+    error = spans.redactor.scrub(f"no bench: {exc}")
+    print(f"FAULT [{name}]: {error}")
+    report = RunReport(scenario=name, run_id=new_run_id(cfg.name_prefix), subject=ARENA_SUBJECT,
+                       reproduce=f"docker compose run --rm coordinator run {name}", error=error)
+    report.scrub = spans.redactor.scrub
+    report.mark("fault", EXIT_FAULT)
+    spans.emit(ARENA_SUBJECT, report.run_id, name, "run.end", "error",
+               attrs={"verdict": "fault"}, detail=error[:2000])
+    _write_report(report, cfg)
+    return EXIT_FAULT
 
 
 def _rate_plan(name: str, cfg: Config) -> tuple:
@@ -308,10 +346,9 @@ def _run_rate(name: str, cfg: Config, runs: int, rate_min: float) -> int:
     passes = done = 0
     for i in range(runs):
         print(f"semantic run {i + 1}/{runs} of {name}")
-        with exporting():
-            rc = _run(name, cfg)
-        if rc == 2:
-            return 2
+        rc = _run_past_faults(name, cfg)
+        if rc in (2, EXIT_FAULT):         # neither says anything about the rate
+            return rc
         done += 1
         passes += rc == 0
         if passes + (runs - done) < need:
@@ -648,18 +685,19 @@ def _run(name: str, cfg: Config | None = None) -> int:
                        detail="simulated spend recorded")
         spans.emit(subject, run_id, name, "run.end", attrs={"verdict": "pass"})
     except Exception as exc:
-        verdict = 1
+        fault = isinstance(exc, (ArenaFault, BenchHostError))
+        verdict = EXIT_FAULT if fault else 1
         # Scrubbed once, here: this text goes to the CI log too.
         error = spans.redactor.scrub(str(exc))
         report.error = error
-        print(f"FAIL [{name}]: {error}")
-        spans.emit(subject, run_id, name, "run.end", "fail",
-                   attrs={"verdict": "fail"}, detail=error[:2000])
+        print(f"{'FAULT' if fault else 'FAIL'} [{name}]: {error}")
+        spans.emit(subject, run_id, name, "run.end", "error" if fault else "fail",
+                   attrs={"verdict": "fault" if fault else "fail"}, detail=error[:2000])
     finally:
         _relay_agent_spans(bench, run_id, spans, cfg, subject, name)
         _collect_agent_stats(bench, run_id, spans, subject, name, report)
-        status = "pass" if verdict == 0 else "fail"
-        report.mark(status, verdict)
+        status = {0: "pass", EXIT_FAULT: "error"}.get(verdict, "fail")
+        report.mark("fault" if verdict == EXIT_FAULT else status, verdict)
         report.summary = summary
         spans.step_end(subject, run_id, name, scen_span, "scenario",
                        status, t0_ms, parent="", attrs=attrs,

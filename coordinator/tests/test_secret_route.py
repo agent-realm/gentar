@@ -304,8 +304,13 @@ args=" $* "
 case "$args" in
   *" run "*" coordinator run "*)
     suite=${args##* coordinator run }; suite=${suite%% *}
-    given=""; prev=""
-    for a in "$@"; do [ "$prev" = -e ] && given="$given $a"; prev=$a; done
+    given=""; prev=""; dir=""
+    for a in "$@"; do
+      if [ "$prev" = -e ]; then
+        case "$a" in GENTAR_REPORT_DIR=/out/*) dir=${a#GENTAR_REPORT_DIR=/} ;; GENTAR_SCENARIOS_DIR=*) ;; *) given="$given $a" ;; esac
+      fi
+      prev=$a
+    done
     {
       echo "suite=$suite given=$given"
       for n in SUBJECT_KEY OTHER_KEY; do
@@ -313,9 +318,7 @@ case "$args" in
       done
       env | cut -d= -f1 | grep '^GENTAR_ROUTE_' | sed "s/^/suite=$suite slot-in-env=/"
     } >> "$FIX/docker.log"
-    mkdir -p out
-    sleep 1
-    echo "Reproduce: \`x\`" > "out/report-$suite-$$.md"
+    echo "Reproduce: \`x\`" > "$dir/report-$suite-$$.md"
     exit 0 ;;
   *" run "*" dashboard "*) exit 1 ;;
 esac

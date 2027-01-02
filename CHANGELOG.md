@@ -12,6 +12,7 @@ are stable and will not break:
   loads and means the same thing on any `0.1.x`;
 - **the exit-code contract** — `0` pass, `1` fail, `2` usage/config
   refusal, and a refusal always happens before a bench is created.
+  Since 0.14.0 also `3`, an arena fault; before it those runs exited `1`.
 
 Everything else is internal: engine module layout, span attributes,
 report markdown, bench-tier implementations, the dashboard's HTML, and
@@ -22,7 +23,21 @@ Adopters pin a release tag, not a branch.
 
 ## Unreleased
 
+### Added
+- **Exit code `3`, an arena fault.** A bench that cannot be created, a name server that times
+  out, a registry that answers 5xx or a sandbox that loses its command is no longer a failing
+  suite. It is tried three times on fresh benches, and then ends as `3`: the subject was not
+  judged. A failed step or assertion is still final at once.
+- **`[build]` in `gentar/policy.toml`** builds the subject once per run, on a bench of its own,
+  and hands the outputs to every suite. Without it nothing changes.
+- **`GENTAR_PARALLEL`** runs that many suites side by side (default 1). Suites that spend a
+  credential or ask a judge still take turns.
+  All three: [guide](docs/guides/speed-up-an-arena.md).
+
 ### Changed
+- **Each suite's report is written to `out/suite-<name>/`** in the arena's own directory.
+  `gentar/reports/` is as before.
+- **The README names the drift gate and `--update`.**
 - **The docs and the two macOS suites say that they cannot run today.** The
   template VM they clone, `gentar-bench-macos-v1`, was deleted on 2027-01-01.
   The tart tier itself is unchanged and stays experimental; to use it, build a

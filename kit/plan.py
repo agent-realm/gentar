@@ -49,7 +49,9 @@ import os
 import re
 import shutil
 import sys
-from pathlib import Path
+import tarfile
+import tempfile
+from pathlib import Path, PurePosixPath
 
 if sys.version_info < (3, 11):
     for candidate in (f"python3.{n}" for n in range(19, 10, -1)):
@@ -105,7 +107,11 @@ SCHEMA = {
     # Repository secrets the bench job receives BY NAME, for suites that
     # declare them (`credentials` / `pass_env`). See route_names().
     "secrets": {"route": []},
+    # Built once per run, on a bench of its own, and handed to every suite
+    # in its checkout. Without steps nothing changes: each suite builds.
+    "build": {"steps": [], "outputs": [], "timeout": 900},
 }
+BUILD_TIMEOUT_MAX = 7200
 
 # [secrets] route: how many names the kit's workflow has slots for. Each
 # slot is one `secrets[<name>]` lookup in the bench job, so the job sees
@@ -255,12 +261,77 @@ def load_policy(path=POLICY):
         if p2["release_gate"] and p2["evidence"] != "status":
             raise Refuse("[arena] bench = \"mirror\": the arena / phase2 job runs in the mirror, "
                          "so the release gate reads its commit status: set [phase2] evidence = \"status\"")
+    _check_build(out["build"])
     route_names(out)
     for f in _strings(out["check"]["allow_drift"], "[check] allow_drift"):
         if f not in KIT_FILES and f not in RETIRED_KIT_FILES:
             raise Refuse(f"[check] allow_drift: {f!r} is not a kit file "
                          f"(kit files: {', '.join(KIT_FILES)})")
     return out
+
+
+def _check_build(b):
+    steps, outputs = _strings(b["steps"], "[build] steps"), _strings(b["outputs"], "[build] outputs")
+    if bool(steps) != bool(outputs):
+        raise Refuse("[build] needs both steps and outputs: what to run, and what it leaves in "
+                     "the checkout for the suites")
+    for o in outputs:
+        p = PurePosixPath(o)
+        if p.is_absolute() or ".." in p.parts or str(p) != o or o == "." or p.parts[0].lower() in (".git", "gentar"):
+            raise Refuse(f"[build] outputs: {o!r} must be a plain path inside the checkout, "
+                         "e.g. \"bin/tool\" (not .git or gentar)")
+        if any(p != PurePosixPath(x) and p.is_relative_to(x) for x in outputs) or outputs.count(o) > 1:
+            raise Refuse(f"[build] outputs: {o!r} is named twice, or lies inside another output")
+    t = b["timeout"]
+    if not isinstance(t, int) or isinstance(t, bool) or not 1 <= t <= BUILD_TIMEOUT_MAX:
+        raise Refuse(f"[build] timeout must be 1..{BUILD_TIMEOUT_MAX} seconds, for each step")
+
+
+def take_build(tar, dest, outputs):
+    """Put the build bench's outputs into the staged checkout. The tar was
+    made by the subject's own code, and this runs on the arena's host. So it
+    is unpacked into an empty folder first and looked at there: nothing but
+    what was asked for, and no link that leaves the output it stands in. Only
+    then are the outputs moved over, and never through a link the checkout
+    holds. A refusal leaves the checkout as it was."""
+    root = Path(dest).resolve()
+    if not hasattr(tarfile, "data_filter"):
+        raise Refuse("[build] needs a python with tarfile filters (3.12+, or a patched 3.9-3.11)")
+    for o in outputs:
+        at = root
+        for part in PurePosixPath(o).parts[:-1]:
+            at = at / part
+            if at.is_symlink():
+                raise Refuse(f"[build] outputs: {o!r} goes through a link in the checkout ({part})")
+    new = Path(tempfile.mkdtemp(prefix="unpack-", dir=Path(tar).resolve().parent)).resolve()
+    try:
+        try:
+            with tarfile.open(tar, "r:gz") as t:
+                for m in t:
+                    path = PurePosixPath(m.name)
+                    if ".." in path.parts or not any(path.is_relative_to(o) for o in outputs):
+                        raise Refuse(f"[build] the output holds {m.name!r}, which was not asked for")
+                    t.extract(m, new, filter="data")
+        except (tarfile.TarError, OSError, EOFError) as exc:
+            raise Refuse(f"[build] the output cannot be unpacked: {type(exc).__name__}: {exc}")
+        for o in outputs:
+            own = new / o
+            if own.is_symlink() or not own.exists():
+                raise Refuse(f"[build] the output {o!r} is " + ("a link" if own.is_symlink() else "missing"))
+            for folder, dirs, files in os.walk(own):       # does not follow links
+                for f in (Path(folder, n) for n in dirs + files):
+                    if f.is_symlink() and not Path(os.path.realpath(f)).is_relative_to(own):
+                        raise Refuse(f"[build] the output {o!r} holds a link that leaves it: {f.relative_to(new)}")
+        for o in outputs:
+            old = root / o
+            if old.is_dir() and not old.is_symlink():
+                shutil.rmtree(old)                 # the built one replaces it, never mixes with it
+            else:
+                old.unlink(missing_ok=True)
+            old.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(new / o, old)
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
 
 
 def route_names(policy):
@@ -1144,6 +1215,15 @@ def main(argv):
                 print("staged: git history (fresh local clone, no remote, no config "
                       "carried over)", file=sys.stderr)
             return 0
+        if cmd == "build-config" and len(argv) == 3:   # run.sh: is there a build, and which
+            b = (policy or {}).get("build") or SCHEMA["build"]
+            if b["steps"]:
+                Path(argv[2]).write_text(json.dumps(b))
+                print("yes")
+            return 0
+        if cmd == "take-build" and len(argv) == 4:
+            take_build(argv[2], argv[3], policy["build"]["outputs"])
+            return 0
         if cmd == "route":                 # run.sh's view of [secrets] route
             for n in route_names(policy):
                 print(n)
@@ -1172,6 +1252,7 @@ def main(argv):
         return 2
     print("usage: gentar/plan.py plan | lint [engine-root] | gate-config | arena-config | "
           "route | scenarios | pin | format <engine-root> | stage-tree <repo> <dest> | stage-git <repo> <dest> | "
+          "build-config <file> | take-build <tar> <dest> | "
           "review <ref>",
           file=sys.stderr)
     return 2

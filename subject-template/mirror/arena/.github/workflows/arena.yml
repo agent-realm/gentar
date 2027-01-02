@@ -165,6 +165,8 @@ jobs:
       # Empty = the engine's default.
       GENTAR_CLICKHOUSE_HOST_PORT: ${{ vars.GENTAR_CLICKHOUSE_HOST_PORT }}
       GENTAR_OTLP_HOST_PORT: ${{ vars.GENTAR_OTLP_HOST_PORT }}
+      # How many suites run side by side on this bench host. Empty = 1.
+      GENTAR_PARALLEL: ${{ vars.GENTAR_PARALLEL }}
       # Telemetry destination (optional): the collector every run ALSO
       # forwards its whole trace to — ClickStack, say. Both or neither.
       # SECRETS, not variables: an internal address and an ingestion key.

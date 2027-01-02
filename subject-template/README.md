@@ -31,7 +31,8 @@ workflow:
 | 8 | **Telemetry destination** | `GENTAR_OTLP_EXPORT` + `GENTAR_OTLP_KEY` — repository secrets in CI, the environment locally; both or neither | unset: nothing leaves the arena |
 
 The verdict contract is the engine's, not yours: exit `0` pass · `1`
-fail · `2` usage/config refusal. Assertions read reality — files,
+fail · `2` usage/config refusal · `3` arena fault (the subject was not
+judged). Assertions read reality — files,
 processes, command output — never "the agent said it worked".
 
 ## Prerequisites

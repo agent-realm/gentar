@@ -88,7 +88,7 @@ class KitReadsTheSkipTest(unittest.TestCase):
     def test_every_verdict_the_engine_writes_is_read_back(self):
         # the summary repeats a verdict row: the table's own row comes first
         d = Path(tempfile.mkdtemp())
-        for verdict, code in (("pass", 0), ("fail", 1), ("refuse", 2), ("skip", 0)):
+        for verdict, code in (("pass", 0), ("fail", 1), ("refuse", 2), ("skip", 0), ("fault", 3)):
             with self.subTest(verdict=verdict):
                 report = RunReport(scenario="s", run_id=f"r-{verdict}",
                                    summary="| verdict | `pass (exit 0)` |")
@@ -97,9 +97,7 @@ class KitReadsTheSkipTest(unittest.TestCase):
 
     def test_a_quarantined_suite_is_named_as_not_run_and_never_fails_the_run(self):
         run = KIT_RUN.read_text()
-        self.assertIn('[ "$(report_verdict "$f")" = skip ] && skipped=1', run)
-        self.assertIn('elif [ "$skipped" = 1 ] && [ "$rc" -eq 0 ]; then\n'
-                      '    quarantined="$quarantined $s"', run)
+        # that it is read, and only for a suite that passed: test_side_by_side
         self.assertIn("suite(s) quarantined, not run:", run)
         self.assertIn("::warning title=quarantined suites not run::", run)
 

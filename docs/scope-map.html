@@ -483,7 +483,7 @@ footer{border-top:1px solid var(--rule);padding-top:22px;font-size:13.5px;color:
         <tr><td class="ent">job</td><td class="card">1 → 1</td><td>arena compose project</td><td><code>COMPOSE_PROJECT_NAME</code> per tier</td></tr>
         <tr><td class="ent">scenario run</td><td class="card">1 → 1</td><td>coordinator container</td><td><code>docker compose run --rm</code>, one per scenario. Since 0.1.0 <code>bin/arena</code> starts the supporting services the same way, so every arena container is <code>AutoRemove</code>, not just this one</td></tr>
         <tr><td class="ent">scenario run</td><td class="card">1 → 1</td><td>bench</td><td>the container is the reset</td></tr>
-        <tr><td class="ent">scenario run</td><td class="card">1 → 1</td><td>report + verdict</td><td><code>report-&lt;run_id&gt;.md</code> in <code>out/</code>; exit 0 pass · 1 fail · 2 refusal</td></tr>
+        <tr><td class="ent">scenario run</td><td class="card">1 → 1</td><td>report + verdict</td><td><code>report-&lt;run_id&gt;.md</code> in <code>out/</code>; exit 0 pass · 1 fail · 2 refusal · 3 arena fault</td></tr>
         <tr><td class="ent">coordinator</td><td class="card">N → 1</td><td>bench-host</td><td><strong>the bottleneck.</strong> <code>GENTAR_BENCH_HOST</code> is one static hostname</td></tr>
         <tr><td class="ent">bench-host</td><td class="card">1 → N</td><td>benches</td><td>concurrent, bounded by CPU, RAM and nested KVM</td></tr>
         <tr><td class="ent">runners</td><td class="card">N → M</td><td>bench-hosts</td><td>possible in principle; today N → 1, because the hostname is a constant</td></tr>

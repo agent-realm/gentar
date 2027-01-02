@@ -48,7 +48,8 @@ report: /out/report-<run_id>.md
 exit: 0
 ```
 
-The exit code is the verdict: `0` pass, `1` fail, `2` refusal.
+The exit code is the verdict: `0` pass, `1` fail, `2` refusal, `3` arena
+fault (the arena broke, not the software under test).
 
 ## 3. Read the report
 

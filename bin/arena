@@ -566,8 +566,13 @@ cmd_run() {
     compose run --rm --no-deps ${FORWARD[@]+"${FORWARD[@]}"} coordinator run "$s"
     rc=$?
     set -e
-    # Worst verdict wins: a refusal (2) outranks a failure (1).
-    [ "$rc" -gt "$status" ] && status=$rc
+    # Worst verdict wins: a refusal (2) outranks a failure (1), and both
+    # outrank an arena fault (3), which must not hide either.
+    if [ "$rc" -eq 3 ]; then
+      [ "$status" -ne 0 ] || status=3
+    elif [ "$rc" -gt "$status" ] || { [ "$rc" -ne 0 ] && [ "$status" -eq 3 ]; }; then
+      status=$rc
+    fi
   done
   exit "$status"
 }

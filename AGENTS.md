@@ -53,7 +53,9 @@ then asks the machine what is true — files, exit codes, processes, SQL rows,
 spans. Never what the software or an agent *claims*.
 
 The exit code is the verdict: `0` pass, `1` fail, `2` usage/config refusal,
-and a refusal always happens before a bench is created.
+and a refusal always happens before a bench is created. `3` is an arena
+fault: the arena broke three times and the subject was not judged. Never
+repair the subject for a `3`; run it again.
 
 ## The seven decisions
 

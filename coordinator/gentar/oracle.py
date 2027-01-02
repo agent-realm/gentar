@@ -5,11 +5,13 @@ by the agent driver; only the executor differs."""
 
 import os
 import re
+import subprocess
 import time
 
 from gentar.asserts import AssertResult, check_commands, check_files
-from gentar.benchhost import BenchHost
+from gentar.benchhost import BenchHost, BenchHostError
 from gentar.config import Config
+from gentar.faults import ArenaFault, signature
 from gentar.report import AssertRecord, RunReport, StepRecord
 from gentar.spans import Spans
 from gentar.toml_scenario import TomlScenario, satisfied_group
@@ -68,8 +70,9 @@ def _step(bench: BenchHost, subject: str, run_id: str, scenario_name: str,
         report.steps.append(
             StepRecord(index=index, command=command, exit_code=rc, output=out))
     if rc != 0:
-        raise AssertionError(
-            f"oracle step {index} failed rc={rc}: {command}\n{out.strip()[-600:]}")
+        why = signature(out)
+        text = f"oracle step {index} failed rc={rc}: {command}\n{out.strip()[-600:]}"
+        raise ArenaFault(f"{why}. {text}") if why else AssertionError(text)
 
 
 def cred_env(scenario: TomlScenario) -> dict[str, str]:
@@ -131,12 +134,16 @@ def run_oracle(scenario: TomlScenario, bench: BenchHost, run_id: str,
         spans.emit(subject, run_id, name, "subject.push",
                    attrs={"subject": scenario.subject, "into": workspace})
 
-    if bench.push_before_create:
-        _push()
-        _create()
-    else:
-        _create()
-        _push()
+    try:
+        if bench.push_before_create:
+            _push()
+            _create()
+        else:
+            _create()
+            _push()
+    except (BenchHostError, subprocess.TimeoutExpired) as exc:
+        # none of the subject's code has run yet
+        raise ArenaFault(f"no bench: {exc}") from None
 
     # 3. Reference solution, verbatim. Steps run with the run id (and
     # the OTLP endpoint, when configured) in their env, so subject
