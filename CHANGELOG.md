@@ -22,6 +22,14 @@ Adopters pin a release tag, not a branch.
 
 ## Unreleased
 
+### Changed
+- **The docs and the two macOS suites say that they cannot run today.** The
+  template VM they clone, `gentar-bench-macos-v1`, was deleted on 2027-01-01.
+  The tart tier itself is unchanged and stays experimental; to use it, build a
+  template first ([setup](docs/reference/bench-tiers.md)).
+- **`docs/design.md` records the drillers as parked**: what the two draft pull requests
+  established, and what they still need.
+
 ## 0.13.0 — 2026-12-29
 
 Release notes: [docs/releases/v0.13.0.md](docs/releases/v0.13.0.md) (what changed and why, upgrade for adopters, known limits, verification).

@@ -141,7 +141,7 @@ A scenario opts in with `bench = "<tier>"`; the install default is
 | Tier | Bench is | Reached by | Substrate proof |
 |---|---|---|---|
 | `sbx` (default) | a Docker Sandboxes microVM — own kernel, own Docker daemon | SSH to the bench-host, then `sbx create/exec/rm` | `smoke` |
-| `tart` | a macOS VM cloned from a local template, on Apple hardware | `ssh` through the Mac running the tart CLI | `smoke-macos` |
+| `tart` | a macOS VM cloned from a local template, on Apple hardware | `ssh` through the Mac running the tart CLI | `smoke-macos`, which cannot run today: [no template VM](bench-tiers.md#tart--macos-benches) |
 | `osb` | a plain Linux container (any image) | HTTP + WebSocket to an [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) server — no SSH at all | `smoke-osb` |
 | `daytona` | a [Daytona](https://www.daytona.io) cloud sandbox | `ssh` to Daytona's gateway with a per-sandbox expiring token as the username | `smoke-daytona` |
 

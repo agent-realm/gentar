@@ -1,3 +1,7 @@
+# CANNOT RUN AS IT STANDS: its template VM, gentar-bench-macos-v1, was
+# deleted on 2027-01-01 and no other copy exists. Build one first, on a Mac
+# set aside for it (docs/reference/bench-tiers.md).
+#
 # First macOS-tier scenario: proves the tart bench end-to-end — clone
 # from the template VM, boot headless, ssh in through the jump, and find
 # Darwin underneath plus the pinned agent CLI. No subject: the substrate

@@ -1,3 +1,7 @@
+# CANNOT RUN AS IT STANDS: its template VM, gentar-bench-macos-v1, was
+# deleted on 2027-01-01 and no other copy exists. Build one first, on a Mac
+# set aside for it (docs/reference/bench-tiers.md).
+#
 # claude-playbooks-install on the tart macOS tier — the first subject
 # suite to run on a Mac bench (macOS twin of claude-playbooks-install).
 # Same documented path, same assertions: the installer CLI and the
