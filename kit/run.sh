@@ -1409,9 +1409,11 @@ collect_reports() {
 # what it leaves goes into the staged checkout every suite receives. A build
 # that fails ends the run: no suite could say anything.
 build_once() {
-  local dir="$ARENA/.build" rc=0
+  local dir="$ARENA/.build" rc=0 wanted
   rm -rf "$dir"; mkdir -p "$dir"
-  [ "$(python3 "$KIT/plan.py" build-config "$dir/build.json")" = yes ] || return 0
+  # A policy that is refused is not one without a build.
+  wanted=$(python3 "$KIT/plan.py" build-config "$dir/build.json") || return 2
+  [ "$wanted" = yes ] || return 0
   echo "building $SUBJECT once, for every suite of this run..." >&2
   rm -rf out/build; mkdir -p out/build
   GENTAR_SUBJECTS_DIR="$PWD/subjects" \

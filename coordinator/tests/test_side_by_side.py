@@ -220,6 +220,11 @@ class SideBySideTest(unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("was not asked for", out)
 
+    def test_a_build_that_cannot_be_read_is_no_run_without_one(self):
+        self.policy = '[build]\nsteps = ["make tool"]\n'
+        rc, out = self.go("a")
+        self.assertEqual((rc, self.log()), (2, []), out)
+
     def test_no_build_no_bench_for_it(self):
         self.go("a")
         self.assertNotIn("build", self.log())

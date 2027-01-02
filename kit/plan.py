@@ -50,6 +50,7 @@ import re
 import shutil
 import sys
 import tarfile
+import tempfile
 from pathlib import Path, PurePosixPath
 
 if sys.version_info < (3, 11):
@@ -276,9 +277,11 @@ def _check_build(b):
                      "the checkout for the suites")
     for o in outputs:
         p = PurePosixPath(o)
-        if p.is_absolute() or ".." in p.parts or str(p) != o or o == "." or p.parts[0] in (".git", "gentar"):
+        if p.is_absolute() or ".." in p.parts or str(p) != o or o == "." or p.parts[0].lower() in (".git", "gentar"):
             raise Refuse(f"[build] outputs: {o!r} must be a plain path inside the checkout, "
                          "e.g. \"bin/tool\" (not .git or gentar)")
+        if any(p != PurePosixPath(x) and p.is_relative_to(x) for x in outputs) or outputs.count(o) > 1:
+            raise Refuse(f"[build] outputs: {o!r} is named twice, or lies inside another output")
     t = b["timeout"]
     if not isinstance(t, int) or isinstance(t, bool) or not 1 <= t <= BUILD_TIMEOUT_MAX:
         raise Refuse(f"[build] timeout must be 1..{BUILD_TIMEOUT_MAX} seconds, for each step")
@@ -286,9 +289,11 @@ def _check_build(b):
 
 def take_build(tar, dest, outputs):
     """Put the build bench's outputs into the staged checkout. The tar was
-    made by the subject's own code, and this runs on the arena's host: only
-    what was asked for, only files, directories and links that stay inside,
-    and never through a link the checkout already holds."""
+    made by the subject's own code, and this runs on the arena's host. So it
+    is unpacked into an empty folder first and looked at there: nothing but
+    what was asked for, and no link that leaves the output it stands in. Only
+    then are the outputs moved over, and never through a link the checkout
+    holds. A refusal leaves the checkout as it was."""
     root = Path(dest).resolve()
     if not hasattr(tarfile, "data_filter"):
         raise Refuse("[build] needs a python with tarfile filters (3.12+, or a patched 3.9-3.11)")
@@ -298,20 +303,35 @@ def take_build(tar, dest, outputs):
             at = at / part
             if at.is_symlink():
                 raise Refuse(f"[build] outputs: {o!r} goes through a link in the checkout ({part})")
-        old = root / o
-        if old.is_dir() and not old.is_symlink():
-            shutil.rmtree(old)                 # the built one replaces it, never mixes with it
-        else:
-            old.unlink(missing_ok=True)
+    new = Path(tempfile.mkdtemp(prefix="unpack-", dir=Path(tar).resolve().parent)).resolve()
     try:
-        with tarfile.open(tar, "r:gz") as t:
-            for m in t:
-                name = str(PurePosixPath(m.name))
-                if not any(name == o or name.startswith(o + "/") for o in outputs):
-                    raise Refuse(f"[build] the output holds {m.name!r}, which was not asked for")
-                t.extract(m, root, filter="data")
-    except (tarfile.TarError, OSError, EOFError) as exc:
-        raise Refuse(f"[build] the output cannot be unpacked: {type(exc).__name__}: {exc}")
+        try:
+            with tarfile.open(tar, "r:gz") as t:
+                for m in t:
+                    path = PurePosixPath(m.name)
+                    if ".." in path.parts or not any(path.is_relative_to(o) for o in outputs):
+                        raise Refuse(f"[build] the output holds {m.name!r}, which was not asked for")
+                    t.extract(m, new, filter="data")
+        except (tarfile.TarError, OSError, EOFError) as exc:
+            raise Refuse(f"[build] the output cannot be unpacked: {type(exc).__name__}: {exc}")
+        for o in outputs:
+            own = new / o
+            if own.is_symlink() or not own.exists():
+                raise Refuse(f"[build] the output {o!r} is " + ("a link" if own.is_symlink() else "missing"))
+            for folder, dirs, files in os.walk(own):       # does not follow links
+                for f in (Path(folder, n) for n in dirs + files):
+                    if f.is_symlink() and not Path(os.path.realpath(f)).is_relative_to(own):
+                        raise Refuse(f"[build] the output {o!r} holds a link that leaves it: {f.relative_to(new)}")
+        for o in outputs:
+            old = root / o
+            if old.is_dir() and not old.is_symlink():
+                shutil.rmtree(old)                 # the built one replaces it, never mixes with it
+            else:
+                old.unlink(missing_ok=True)
+            old.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(new / o, old)
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
 
 
 def route_names(policy):

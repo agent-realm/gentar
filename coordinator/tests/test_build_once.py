@@ -154,6 +154,31 @@ class TakeBuildTest(unittest.TestCase):
                     self.plan.take_build(self.tar(*members), self.dest, ["lib"])
                 self.assertEqual(list((self.tmp / "outside").iterdir()), [])
 
+    def test_nothing_else_in_the_checkout_changes(self):
+        (self.dest / ".git").mkdir()
+        (self.dest / ".git/config").write_text("mine")
+        (self.dest / "bin").mkdir()
+        (self.dest / "bin/old").write_text("old")
+        for name, members in {
+            "a name that climbs out": [("bin/../.git/config", "f", "theirs")],
+            "a file through a link": [("bin", "d", ""), ("bin/l", "l", "../.git"), ("bin/l/config", "f", "theirs")],
+            "the output is a link": [("bin", "l", ".git"), ("bin/config", "f", "theirs")],
+            "only a link, used later": [("bin/l", "l", "../.git/config")],
+            "a link to the checkout": [("bin/l", "l", "..")],
+            "a link by way of a link": [("bin/a", "l", "b"), ("bin/b", "l", "../.git")],
+        }.items():
+            with self.subTest(name):
+                with self.assertRaises(self.plan.Refuse):
+                    self.plan.take_build(self.tar(*members), self.dest, ["bin"])
+                self.assertEqual((self.dest / ".git/config").read_text(), "mine")
+                self.assertEqual([p.name for p in (self.dest / "bin").iterdir()], ["old"])
+                self.assertEqual(list(self.tmp.glob("unpack-*")), [])
+
+    def test_an_output_that_did_not_come_is_refused(self):
+        with self.assertRaises(self.plan.Refuse):
+            self.plan.take_build(self.tar(("lib/a", "f", "1")), self.dest, ["lib", "bin"])
+        self.assertEqual(list(self.dest.iterdir()), [])
+
     def test_a_link_the_checkout_holds_is_not_followed(self):
         (self.dest / "bin").symlink_to(self.tmp / "outside")
         (self.tmp / "outside/tool").write_text("mine")
@@ -179,7 +204,8 @@ class TakeBuildTest(unittest.TestCase):
         for bad in ('steps = ["make"]', 'outputs = ["x"]', 'steps = ["m"]\noutputs = ["/x"]',
                     'steps = ["m"]\noutputs = ["../x"]', 'steps = ["m"]\noutputs = ["."]',
                     'steps = ["m"]\noutputs = ["./x"]', 'steps = ["m"]\noutputs = [".git/config"]',
-                    'steps = ["m"]\noutputs = ["gentar/run.sh"]', 'steps = ["m"]\noutputs = [""]',
+                    'steps = ["m"]\noutputs = ["gentar/run.sh"]', 'steps = ["m"]\noutputs = [".GIT"]',
+                    'steps = ["m"]\noutputs = ["bin", "bin/x"]', 'steps = ["m"]\noutputs = ["x", "x"]', 'steps = ["m"]\noutputs = [""]',
                     'steps = ["m"]\noutputs = ["x"]\ntimeout = 0', 'step = ["m"]'):
             with self.subTest(bad), self.assertRaises(self.plan.Refuse):
                 load("[build]\n" + bad + "\n")
