@@ -170,7 +170,8 @@ class SideBySideTest(unittest.TestCase):
         p.communicate(timeout=30)
         self.assertEqual(p.returncode, 143)
         time.sleep(1)
-        self.assertEqual([l for l in self.log() if l != "stop"], ["start a", "start b"])
+        # two at once, so either may come first; never "start c"
+        self.assertEqual(sorted(l for l in self.log() if l != "stop"), ["start a", "start b"])
 
     def test_a_number_it_cannot_use_is_refused(self):
         for bad in ("0", "17", "two", "-1", "2 3"):
