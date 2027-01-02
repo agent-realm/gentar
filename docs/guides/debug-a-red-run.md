@@ -9,6 +9,7 @@
 | `0` | pass | nothing to do. If the report says "judge-flagged", a soft check was not a clear yes: read its section |
 | `1` | fail: an assertion saw something reality did not support, or a step or turn failed | the report |
 | `2` | refusal: a usage or configuration error, **before any bench existed** | the first `Error:` line; a report is written too |
+| `3` | arena fault: the bench host, a registry or a name server failed on all three attempts. **The subject was not judged** | run it again; if one suite keeps doing it, [look at that suite](speed-up-an-arena.md#3-tell-a-broken-arena-from-a-broken-product) |
 
 A refusal is never a red test. Fix the invocation or the configuration,
 not the code under test.

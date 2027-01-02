@@ -225,7 +225,7 @@ another. On top of that, `gentar.yml` sets `concurrency: gentar-<ref>` with
 spawning sandboxes there would race on names.
 
 The exit code is the whole CI contract: `0` pass, `1` fail, `2` usage or config
-refusal. A failing run writes a report stating every step with its output, what was
+refusal, `3` an arena fault. A failing run writes a report stating every step with its output, what was
 asserted against what it actually saw, and the reproduce command — meant to be handed
 straight to an agent.
 
@@ -260,7 +260,7 @@ straight to an agent.
 | job | `1 → 1` | arena compose project | `COMPOSE_PROJECT_NAME` per tier |
 | scenario run | `1 → 1` | coordinator container | `docker compose run --rm`, one per scenario. Since 0.1.0 `bin/arena` starts the supporting services the same way (`run -d --rm`), so every arena container is `AutoRemove`, not just this one |
 | scenario run | `1 → 1` | bench | the container is the reset |
-| scenario run | `1 → 1` | report + verdict | `report-<run_id>.md` in `out/`; exit `0` pass, `1` fail, `2` refusal |
+| scenario run | `1 → 1` | report + verdict | `report-<run_id>.md` in `out/`; exit `0` pass, `1` fail, `2` refusal, `3` arena fault |
 | coordinator | `N → 1` | bench-host | **the bottleneck.** `GENTAR_BENCH_HOST` is one static hostname |
 | bench-host | `1 → N` | benches | concurrent, bounded by CPU, RAM and nested KVM |
 | runners | `N → M` | bench-hosts | possible in principle; today `N → 1`, because the hostname is a constant |

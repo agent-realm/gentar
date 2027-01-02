@@ -20,6 +20,7 @@ job to do. Use the reference when you need every detail of one part.
 | [An arena for a public repository](guides/public-repo-arena.md) | run phase 2 of a PUBLIC repo in a private arena mirror, with no self-hosted runner on it |
 | [Send telemetry to ClickStack](guides/send-telemetry-to-clickstack.md) | keep every run as a trace outside the arena |
 | [Run policy and releases](guides/run-policy-and-releases.md) | decide which suites run when, and gate a release on them |
+| [Make the full run quick](guides/speed-up-an-arena.md) | build once, run suites side by side, and tell an arena fault from a failure |
 | [Measure a judge with fixtures](guides/measure-a-judge-with-fixtures.md) | know that a judged turn answers right before it gates anything |
 | [Debug a red run](guides/debug-a-red-run.md) | turn a failing or refused run into a fix |
 | [Review an adaptation](guides/review-an-adaptation.md) | find what the repo now does that no suite asserts |

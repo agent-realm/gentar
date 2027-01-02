@@ -369,7 +369,7 @@ args=" $* "
 case "$args" in
   *" compose "*" run "*" coordinator run "*)
     echo "coordinator uid=${GENTAR_LOCAL_UID:-} gid=${GENTAR_LOCAL_GID:-} sock=${GENTAR_DOCKER_SOCK:-} host=${DOCKER_HOST:-}" >> "$FIX/compose.env"
-    mkdir -p out; sleep 1; echo 'Reproduce: `x`' > "out/report-x-$$.md"; exit 0 ;;
+    d=out/suite-${args##* coordinator run }; d=${d% }; echo 'Reproduce: `x`' > "$d/report-x-$$.md"; exit 0 ;;
   *" compose "*" run "*" dashboard "*) exit 1 ;;
 esac
 exit 0

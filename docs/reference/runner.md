@@ -65,6 +65,7 @@ there.
 | `0` | pass |
 | `1` | fail — an assertion saw something reality did not support |
 | `2` | refusal — a usage or configuration error (unknown scenario, missing credential, over-budget run). Refused *before* any bench exists, so nothing was spent |
+| `3` | arena fault — the arena itself failed on each of three attempts (no bench, a registry or name server that did not answer). Says nothing about the subject. `coordinator/gentar/faults.py` holds what counts |
 
 Nothing sits between a suite and CI: no test-report format to parse, no
 plugin to install. Every step also lands as an OTel span in ClickHouse, and

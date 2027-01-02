@@ -40,7 +40,7 @@ placeholder the run fails at ssh with `Could not resolve hostname
 bench.example.internal`.
 
 Exit code is the verdict: `0` pass · `1` fail · `2` usage/config
-refusal.
+refusal · `3` arena fault, which says nothing about this repo: run it again.
 
 Two arenas on one Docker host collide on the published ClickHouse and
 OTLP ports. Move yours without editing anything — the engine's compose
@@ -450,6 +450,8 @@ Secrets/vars the workflow reads:
 - `secrets.ANTHROPIC_API_KEY` or `secrets.ANTHROPIC_AUTH_TOKEN` + `vars.ANTHROPIC_BASE_URL` — agent suites
 - `vars.ANTHROPIC_DEFAULT_{SONNET,OPUS,HAIKU,FABLE}_MODEL` — all four, for a routed endpoint
 - `vars.GENTAR_BUDGET_CAP` — ceiling the budget guard enforces (default 50000)
+- `vars.GENTAR_PARALLEL` — how many suites run side by side (default 1); what the
+  bench host can carry
 - `vars.GENTAR_CLICKHOUSE_HOST_PORT`, `vars.GENTAR_OTLP_HOST_PORT` — move the
   arena's host ports when another arena shares the runner's Docker host
 - `secrets.GENTAR_OTLP_EXPORT`, `secrets.GENTAR_OTLP_KEY` — a telemetry

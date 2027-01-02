@@ -61,6 +61,11 @@ route = []             # repository secrets the bench job receives BY NAME,
                        # it. Names the kit wires itself (BENCH_SSH_KEY,
                        # ANTHROPIC_*, TYPESAFE_API_KEY, GENTAR_*) are refused.
 
+# [build]
+# steps = ["make tool"]   # run once per run, on a bench of its own, instead of
+# outputs = ["bin/tool"]  # in every suite; these paths then reach every suite's
+# timeout = 900           # checkout (docs/guides/speed-up-an-arena.md)
+
 # [stage]
 # git = true           # ship git history (commits, tags) into the bench, for
 #                      # suites that clone their own release tags. A fresh .git

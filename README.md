@@ -51,7 +51,7 @@ Linux machine with `sbx` installed and logged in once):
 cp .env.example .env          # point it at YOUR bench-host + SSH key
 export GENTAR_BENCH_HOST=bench.example.internal GENTAR_BENCH_USER=you
 export GENTAR_BENCH_KEY_FILE="$HOME/.ssh/id_ed25519"
-bin/arena run smoke           # exit code = verdict: 0 pass, 1 fail, 2 refusal
+bin/arena run smoke           # exit code = verdict: 0 pass, 1 fail, 2 refusal, 3 arena fault
 ls out/                       # report-<run_id>.md per run
 ```
 
@@ -73,6 +73,13 @@ cp -r path/to/gentar/subject-template/gentar ./gentar
 gentar/run.sh --check         # bench-free: kit drift, policy lint, dry-run
 gentar/run.sh first-suite     # a real run on your bench-host
 ```
+
+Once adopted, two things keep the suites and the engine current:
+
+- **A new command or setting without a suite fails the check**, once the repo
+  says how to list them ([guide](docs/guides/drift-gate.md)).
+- **`gentar/run.sh --update --write`** moves the repo to a newer gentar on a
+  branch, after showing what changes ([guide](docs/guides/update-an-adoption.md)).
 
 Agents adapting a repo: read [`AGENTS.md`](AGENTS.md) first. Humans:
 [`subject-template/README.md`](subject-template/README.md).

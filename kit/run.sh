@@ -129,6 +129,14 @@ case "${1:-}" in
   -*)             echo "gentar/run.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
 esac
 
+# How many suites run side by side. What the bench host can carry is its
+# operator's to say, so it is a variable and not in the repository's policy.
+PARALLEL=${GENTAR_PARALLEL:-1}
+case "$PARALLEL" in
+  [1-9]|1[0-6]) ;;
+  *) echo "GENTAR_PARALLEL must be a whole number from 1 to 16 (got $PARALLEL)" >&2; exit 2 ;;
+esac
+
 if [ "$STAGE_ONLY$REVIEW_ONLY$DOWN_ONLY$SWEEP$CHECK_ONLY$ROUTE_ONLY$UPDATE_ONLY" = 0000000 ]; then
   # A usage error is a refusal: exit 2. (`${1:?…}` exits 1 or 127.)
   if [ $# -lt 1 ]; then
@@ -1178,12 +1186,22 @@ arena_stop_all() {
   arena down -v --remove-orphans >/dev/null 2>&1 || true
 }
 
+# A process and everything below it, leaves first. Suites that run side by
+# side would otherwise start the next one against an arena being torn down.
+kill_tree() {
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null || true); do kill_tree "$c"; done
+  kill "$1" 2>/dev/null || true
+}
+
 _torn_down=0
 teardown_arena() {
-  local rc=$?
+  local rc=$? p
   # INT/TERM fire the trap and EXIT fires it again -- tear down once.
   [ "$_torn_down" = "1" ] && return "$rc"
   _torn_down=1
+  for p in ${SUITE_PIDS[@]+"${SUITE_PIDS[@]}"}; do kill_tree "$p"; done
+  [ -z "${RESULTS:-}" ] || rm -rf "$RESULTS"
   if [ "${GENTAR_KEEP_ARENA:-0}" = "1" ]; then
     # Point at --down, not raw docker: it knows the two steps (`compose
     # down` alone refuses the network with "Resource is still in use",
@@ -1361,14 +1379,54 @@ report_verdict() {
   sed -n 's/^| verdict | `\([a-z]*\) (exit [0-9]*)` |$/\1/p' "$1" | head -1
 }
 
-# Run every requested scenario; report all, fail if any failed.
-mkdir -p "$HERE/reports"
-status=0
-quarantined=""
-RUN_T0=$(( $(date +%s) - 5 ))   # the dashboard shows this invocation's runs only
-for s in "$SCENARIO" "$@"; do
-  # Exit code is the verdict: 0 pass · 1 fail · 2 usage/config refusal.
-  MARKER=$(mktemp)
+# Where each suite's outcome is noted: its exit code, and whether it was
+# quarantined. One file a suite, because suites may run side by side.
+RESULTS=$(mktemp -d "${TMPDIR:-/tmp}/gentar-results.XXXXXX")
+
+# Copy the reports in out/<name> into the repo, with a reproduce command that
+# works for own-arena scenarios (the engine's default assumes the central
+# arena's invocation). 0 when there was one. SKIPPED=1: a quarantined suite.
+collect_reports() {
+  local name=$1 reproduce=$2 f staged none=1
+  SKIPPED=0
+  while IFS= read -r f; do
+    [ "$(report_verdict "$f")" != skip ] || SKIPPED=1
+    staged="$STAGE/$(basename "$f")"
+    # Owner-only, like the engine's original (umask, so no wider moment).
+    (umask 077; sed "s|^Reproduce: \`.*\`|Reproduce: \`$reproduce\`|" "$f" \
+      > "$staged") && none=0
+    # gentar/reports/ is what CI publishes. A report that cannot be
+    # redacted does not go there — the original stays in the arena's out/
+    # for the fix loop, and the run's verdict is unchanged (agy review).
+    if ! publish "$staged" "$HERE/reports/$(basename "$f")"; then
+      echo "report: $(basename "$f") NOT published — it could not be redacted; the original is $ARENA/$f" >&2
+    fi
+  done < <(find "out/$name" -name 'report-*.md' 2>/dev/null)
+  return "$none"
+}
+
+# The kit's [build]: the subject is built once, on a bench of its own, and
+# what it leaves goes into the staged checkout every suite receives. A build
+# that fails ends the run: no suite could say anything.
+build_once() {
+  local dir="$ARENA/.build" rc=0
+  rm -rf "$dir"; mkdir -p "$dir"
+  [ "$(python3 "$KIT/plan.py" build-config "$dir/build.json")" = yes ] || return 0
+  echo "building $SUBJECT once, for every suite of this run..." >&2
+  rm -rf out/build; mkdir -p out/build
+  GENTAR_SUBJECTS_DIR="$PWD/subjects" \
+    arena run --rm --no-deps -e GENTAR_REPORT_DIR=/out/build -v "$dir:/build" \
+      coordinator build "$SUBJECT" /build || rc=$?
+  collect_reports build "gentar/run.sh <scenario>" || true
+  [ "$rc" -eq 0 ] || return "$rc"
+  python3 "$KIT/plan.py" take-build "$dir/out.tar.gz" "subjects/$SUBJECT" || return 2
+  rm -rf "$dir"
+}
+
+run_suite() {                 # one suite: its coordinator, its reports, its outcome
+  local s=$1 rc _n ROUTED scrub
+  # Exit code is the verdict: 0 pass · 1 fail · 2 usage/config refusal ·
+  # 3 the arena failed each time it tried (the subject was not judged).
   # Routed secrets ([secrets] route) leave this shell only here: exported
   # for the coordinator of a suite that declares them, and taken back out
   # of the environment the moment it returns, so the next suite's
@@ -1388,10 +1446,13 @@ for s in "$SCENARIO" "$@"; do
   # credentials, and a suite may declare a routed secret in pass_env, so it
   # is told which names carry one (agy on #79).
   [ -z "$scrub" ] || ROUTED+=(-e "GENTAR_REDACT_NAMES=${scrub# }")
+  # A directory of its own: two suites at once never take each other's report.
+  rm -rf "out/suite-$s"; mkdir -p "out/suite-$s"
   set +e
   GENTAR_SUBJECTS_DIR="$PWD/subjects" \
     arena run --rm --no-deps \
       -e GENTAR_SCENARIOS_DIR=/extra \
+      -e GENTAR_REPORT_DIR="/out/suite-$s" \
       ${FORWARD[@]+"${FORWARD[@]}"} \
       ${ROUTED[@]+"${ROUTED[@]}"} \
       -v "$HERE/scenarios:/extra:ro" \
@@ -1400,36 +1461,111 @@ for s in "$SCENARIO" "$@"; do
   # shellcheck disable=SC2163  # the variable NAMED by $_n
   for _n in ${ROUTE_NAMES[@]+"${ROUTE_NAMES[@]}"}; do export -n "$_n" 2>/dev/null; done
   set -e
-  # Copy every report this run produced into the repo, with a
-  # reproduce command that works for own-arena scenarios (the
-  # engine's default assumes the central arena's invocation).
-  found=0
-  skipped=0
-  while IFS= read -r f; do
-    [ "$(report_verdict "$f")" = skip ] && skipped=1
-    staged="$STAGE/$(basename "$f")"
-    # Owner-only, like the engine's original (umask, so no wider moment).
-    (umask 077; sed "s|^Reproduce: \`.*\`|Reproduce: \`gentar/run.sh $s\`|" "$f" \
-      > "$staged") && found=1
-    # gentar/reports/ is what CI publishes. A report that cannot be
-    # redacted does not go there — the original stays in the arena's out/
-    # for the fix loop, and the run's verdict is unchanged (agy review).
-    if ! publish "$staged" "$HERE/reports/$(basename "$f")"; then
-      echo "report: $(basename "$f") NOT published — it could not be redacted; the original is $ARENA/out/$(basename "$f")" >&2
-    fi
-  done < <(find out -name 'report-*.md' -newer "$MARKER" 2>/dev/null)
-  rm -f "$MARKER"
-  if [ "$found" -ne 1 ]; then
-    # Every terminal outcome (pass/fail/refuse/skip) writes one; a missing
-    # report means reporting itself broke — fail loudly, don't pass
+  if ! collect_reports "suite-$s" "gentar/run.sh $s"; then
+    # Every terminal outcome (pass/fail/refuse/skip/fault) writes one; a
+    # missing report means reporting itself broke — fail loudly, don't pass
     # silently without the fix-loop artifact.
     echo "no report written for $s" >&2
     rc=1
-  elif [ "$skipped" = 1 ] && [ "$rc" -eq 0 ]; then
-    quarantined="$quarantined $s"
   fi
-  [ "$rc" -eq 0 ] || status=$rc
+  echo "$rc $SKIPPED" >> "$RESULTS/$s"     # >>: a suite named twice has two outcomes
+}
+
+# Suites that spend: an agent's credential or a judge. They take turns, in one
+# lane, so the budget guard of each sees what the ones before it have spent.
+spends() {
+  [ -f "$HERE/scenarios/$1.toml" ] || return 1
+  judged "$HERE/scenarios/$1.toml" || [ -n "$(scan_field "$1" 4)" ]
+}
+
+one_aside() {                 # a suite with its output kept aside; says its name when it ends
+  ( run_suite "$1" ) >"$RESULTS/$1.log" 2>&1 </dev/null || true
+  echo "$1" >&9
+}
+
+# Up to $PARALLEL suites at once. Each one's output is kept and printed whole
+# when it ends, so a log reads suite by suite, as it does one at a time.
+SUITE_PIDS=()
+run_side_by_side() {
+  local s lane="" free="" active=0 lane_left=0 name p alive
+  for s in "$@"; do
+    if spends "$s"; then lane="$lane $s"; lane_left=$((lane_left + 1)); else free="$free $s"; fi
+  done
+  mkfifo "$RESULTS/.done"
+  exec 9<>"$RESULTS/.done"    # read-write: opening never blocks, no reader ever sees its end
+  if [ -n "$lane" ]; then
+    echo "started, in turn:$lane" >&2
+    { for s in $lane; do one_aside "$s"; done; } &
+    SUITE_PIDS+=($!); active=1
+  fi
+  set -- $free
+  while [ $# -gt 0 ] || [ "$active" -gt 0 ]; do
+    while [ $# -gt 0 ] && [ "$active" -lt "$PARALLEL" ]; do
+      echo "started: $1" >&2
+      one_aside "$1" &
+      SUITE_PIDS+=($!); active=$((active + 1)); shift
+    done
+    if ! read -r -t 2 -u 9 name; then      # a short wait: a trap runs between two reads
+      alive=0
+      for p in "${SUITE_PIDS[@]}"; do if kill -0 "$p" 2>/dev/null; then alive=1; fi; done
+      [ "$alive" = 0 ] || continue
+      read -r -t 2 -u 9 name || break      # killed from outside: no outcome, so red
+    fi
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+      echo "::group::$name (exit $(cut -d' ' -f1 "$RESULTS/$name" 2>/dev/null || echo '?'))"
+      cat "$RESULTS/$name.log"; echo "::endgroup::"
+    else
+      echo "=== $name"; cat "$RESULTS/$name.log"
+    fi
+    if spends "$name"; then
+      lane_left=$((lane_left - 1)); [ "$lane_left" -gt 0 ] || active=$((active - 1))
+    else
+      active=$((active - 1))
+    fi
+  done
+  exec 9>&-
+  SUITE_PIDS=()
+}
+
+# Run every requested scenario; report all, fail if any failed.
+mkdir -p "$HERE/reports"
+RUN_T0=$(( $(date +%s) - 5 ))   # the dashboard shows this invocation's runs only
+build_rc=0
+build_once || build_rc=$?
+if [ "$build_rc" -ne 0 ]; then
+  echo "run summary: the build did not succeed (exit $build_rc), so no suite ran" >&2
+  render_dashboard || true
+  exit "$build_rc"
+fi
+# A suite named twice runs twice, one after the other: side by side the two
+# would share one report directory.
+if [ "$PARALLEL" -gt 1 ] && [ $# -gt 0 ] \
+   && [ -z "$(printf '%s\n' "$SCENARIO" "$@" | sort | uniq -d)" ]; then
+  run_side_by_side "$SCENARIO" "$@"
+else
+  for s in "$SCENARIO" "$@"; do run_suite "$s"; done
+fi
+# The worst outcome is the run's: a failing subject (1) over a refusal (2)
+# over an arena fault (3), so a fault never hides that the subject failed.
+status=0
+quarantined=""
+faults=""
+for s in $(printf '%s\n' "$SCENARIO" "$@" | awk '!seen[$0]++'); do
+  [ -s "$RESULTS/$s" ] || { echo "$s ended without an outcome" >&2; echo "1 0" > "$RESULTS/$s"; }
+  while read -r rc skip; do
+    case "$rc" in
+      0) [ "$skip" != 1 ] || quarantined="$quarantined $s" ;;
+      2) [ "$status" = 1 ] || status=2 ;;
+      3) faults="$faults $s"; [ "$status" != 0 ] || status=3 ;;
+      *) status=1 ;;
+    esac
+  done < "$RESULTS/$s"
 done
+if [ -n "$faults" ]; then
+  msg="the arena failed on each attempt at:$faults. That says nothing about $SUBJECT: run them again"
+  echo "run summary: $msg" >&2
+  [ "${GITHUB_ACTIONS:-}" != true ] || echo "::error title=arena fault, not a failing subject::$msg"
+fi
 # A quarantined suite exits 0, so a known flake cannot turn the run red,
 # but it ran nothing. Said once more at the end, like the sweep's skipped
 # judged suites, so a green run is never read as having checked it.
