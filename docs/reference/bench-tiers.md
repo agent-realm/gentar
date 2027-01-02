@@ -16,12 +16,20 @@ known defect, listed per tier below and in the
 subject is pushed into it (`TartBenchHost.push_dir`), so a subjectless
 suite's steps get a `$WORKSPACE_DIR` that does not exist.
 
+**No template VM exists today.** gentar's own, `gentar-bench-macos-v1`, was
+deleted on 2027-01-01, and gentar does not ship one. So the two suites on
+this tier, `smoke-macos` and `claude-playbooks-install-macos`, cannot run:
+with the tier configured, `tart clone` finds nothing to clone. To use the
+tier, build a template by the description below, on a Mac set aside for
+benches: a macOS VM takes tens of gigabytes of disk and runs on the Mac
+itself.
+
 Benches are clones of a local template VM (`gentar-bench-macos-v1`:
 sshd on, the coordinator's public key authorized, agent CLIs on PATH via
 the guest's `~/.zshenv`). The Mac runs the tart CLI; guests are reached by
 ssh *through* that Mac, because the guest's vmnet subnet is routed only
 there. So the coordinator must run somewhere with a route to the Mac —
-typically a container on the Mac itself.
+typically a container on the Mac itself. Once the template exists:
 
 ```bash
 docker build -t gentar-coordinator coordinator/

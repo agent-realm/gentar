@@ -18,7 +18,7 @@ has a known defect that keeps it out of 1.0:
 
 | Tier | Bench | Known defect |
 |---|---|---|
-| `tart` | a macOS VM cloned from a template on Apple hardware | the bench's workspace is created only when a subject is pushed into it, so a subjectless suite's steps get a `$WORKSPACE_DIR` that does not exist |
+| `tart` | a macOS VM cloned from a template on Apple hardware | the bench's workspace is created only when a subject is pushed into it, so a subjectless suite's steps get a `$WORKSPACE_DIR` that does not exist. And no template VM exists today: you build your own first |
 | `osb` | a plain container under an OpenSandbox server, driven over HTTP and WebSocket | gentar's local pty bridge gives up on a session that sends nothing for 30 seconds, so a driver turn that waits longer on a silent screen loses its terminal; and a driver scenario that forwards env (`credentials` or `pass_env`) is refused (exit 2), because this tier types its pty command |
 | `daytona` | a Daytona cloud sandbox | a sandbox whose ssh token cannot be minted after Daytona created it is never deleted: teardown knows only sandboxes that got their token |
 
@@ -37,8 +37,12 @@ The engine carries one substrate proof per tier: `smoke` for sbx,
 daytona. Run the one for your tier:
 
 ```bash
-bin/arena run smoke-macos     # for example
+bin/arena run smoke-osb     # for example
 ```
+
+`smoke-macos` cannot run until somebody builds its template VM: gentar's
+was deleted on 2027-01-01
+([tart setup](../reference/bench-tiers.md#tart--macos-benches)).
 
 A green substrate proof does not clear the defects above: `smoke-macos`
 never writes to its workspace, and `smoke-osb` never opens a pty.
